@@ -94,6 +94,9 @@ const matrixDialog = $('#matrixDialog')
 const status = $('#leagueStatus')
 const progress = $('#leagueProgress')
 const rows = $('#leagueRows')
+const published = $('#publishedStatus')
+const matrixTable = $('#matrix')
+const matrixFull = $('#matrixFull')
 const back = $('#backToArena')
 const difficulty = { easy:'简单', standard:'标准', complex:'复杂' }
 if (privatePreview) {
@@ -109,8 +112,10 @@ if (staticSite) {
   entry.hidden = true
   seasons.options[2].hidden = true
 }
+const BOARD_PLAY_INTERVAL = 20000
 let mine = new URLSearchParams(location.hash.slice(1)).get('entry')
-let request = 0, lastMatrix = null
+let request = 0, lastMatrix = null, lastTableKey = '', lastMatrixKey = ''
+let lastRefreshAt = 0, pendingBoard = false, throttleTimer = 0
 
 if (back && history.length>1 && [back.href, new URL('./',location.href).href].includes(document.referrer)) {
   back.onclick = event => {
@@ -141,35 +146,45 @@ function showRanking(snapshot) {
   const scope = season==='经典 1v1 · S2' && totalPlayers>snapshot.rows.length
     ? ` · 前 ${snapshot.rows.length} / 后台前 ${activeLimit ?? 25} · 共 ${totalPlayers} 位`
     : ''
-  $('#publishedStatus').textContent = label+' · '+difficulty[complexity]+' · '+rule+scope+
+  const nextStatus = label+' · '+difficulty[complexity]+' · '+rule+scope+
     (count ? ' · '+(done ?? count)+'/'+count : '')
+  if (published.textContent!==nextStatus) published.textContent = nextStatus
   rows.closest('.tableWrap').hidden = !snapshot.rows.length
-  rows.replaceChildren()
-  snapshot.rows.forEach((player,i) => {
-    const {id,name,version,route,completedAt,model,tokens,elo,wins,draws,losses} = player
-    const row = rows.insertRow()
-    const own = seasons.value==='current' && id && id===mine
-    row.classList.toggle('mine',!!own)
-    row.insertCell().textContent = i+1
-    const script = row.insertCell()
-    const tag = document.createElement('small')
-    tag.textContent = version+(own ? ' · 本次提交' : '')
-    const focus = document.createElement('div')
-    focus.textContent = route
-    const cost = model ? Object.assign(document.createElement('div'), { textContent: model }) : null
-    const time = completedAt ? Object.assign(document.createElement('time'), { textContent: completedAt }) : null
-    const played = wins+draws+losses
-    const record = document.createElement('div')
-    record.className = 'compactStats'
-    record.textContent = played+' 场 · '+wins+'胜 '+draws+'平 '+losses+'负'
-    script.append(...[name+' ',tag,focus,cost,time,record].filter(Boolean))
-    for (const value of [Math.round(elo),wins,draws,losses,played,winRate(player)])
-      row.insertCell().textContent = value
-    const tokenCell = row.insertCell()
-    tokenCell.textContent = formatTokens(tokens)
-    if (tokens!=null) tokenCell.title = tokens.toLocaleString('zh-CN')+' tokens'
-    else tokenCell.className = 'muted'
-  })
+  if (!snapshot.rows.length) {
+    lastTableKey = ''
+    if (rows.childElementCount) rows.replaceChildren()
+  } else {
+    const tableKey = JSON.stringify({ s: seasons.value, mine, rows: snapshot.rows })
+    if (tableKey!==lastTableKey) {
+      lastTableKey = tableKey
+      rows.replaceChildren()
+      snapshot.rows.forEach((player,i) => {
+        const {id,name,version,route,completedAt,model,tokens,elo,wins,draws,losses} = player
+        const row = rows.insertRow()
+        const own = seasons.value==='current' && id && id===mine
+        row.classList.toggle('mine',!!own)
+        row.insertCell().textContent = i+1
+        const script = row.insertCell()
+        const tag = document.createElement('small')
+        tag.textContent = version+(own ? ' · 本次提交' : '')
+        const focus = document.createElement('div')
+        focus.textContent = route
+        const cost = model ? Object.assign(document.createElement('div'), { textContent: model }) : null
+        const time = completedAt ? Object.assign(document.createElement('time'), { textContent: completedAt }) : null
+        const played = wins+draws+losses
+        const record = document.createElement('div')
+        record.className = 'compactStats'
+        record.textContent = played+' 场 · '+wins+'胜 '+draws+'平 '+losses+'负'
+        script.append(...[name+' ',tag,focus,cost,time,record].filter(Boolean))
+        for (const value of [Math.round(elo),wins,draws,losses,played,winRate(player)])
+          row.insertCell().textContent = value
+        const tokenCell = row.insertCell()
+        tokenCell.textContent = formatTokens(tokens)
+        if (tokens!=null) tokenCell.title = tokens.toLocaleString('zh-CN')+' tokens'
+        else tokenCell.className = 'muted'
+      })
+    }
+  }
   showMatrix(snapshot)
 }
 
@@ -180,6 +195,30 @@ function triggerMatchup(a, b) {
     location.href = './index.html#blue='+encodeURIComponent(a)+'&red='+encodeURIComponent(b)
   }
 }
+
+function bindMatrixActions(table) {
+  const findCell = event => {
+    const cell = event.target?.closest?.('td.matchup')
+    return cell?.dataset.a && cell.dataset.b ? cell : null
+  }
+  const activate = cell => {
+    if (matrixDialog.open) matrixDialog.close()
+    triggerMatchup(cell.dataset.a, cell.dataset.b)
+  }
+  table.addEventListener('click', event => {
+    const cell = findCell(event)
+    if (cell) activate(cell)
+  })
+  table.addEventListener('keydown', event => {
+    if (event.key!=='Enter' && event.key!==' ') return
+    const cell = findCell(event)
+    if (!cell) return
+    event.preventDefault()
+    activate(cell)
+  })
+}
+bindMatrixActions(matrixTable)
+bindMatrixActions(matrixFull)
 
 function shortHeader(name, limit) {
   if (name.length<=limit) return name
@@ -254,17 +293,8 @@ function renderMatrix(table, {matrix, rows}, compact) {
         cell.classList.add('matchup')
         cell.tabIndex = 0
         cell.setAttribute('role', 'button')
-        const launch = () => {
-          if (matrixDialog.open) matrixDialog.close()
-          triggerMatchup(player.id, rival.id)
-        }
-        cell.onclick = launch
-        cell.onkeydown = event => {
-          if (event.key==='Enter' || event.key===' ') {
-            event.preventDefault()
-            launch()
-          }
-        }
+        cell.dataset.a = player.id
+        cell.dataset.b = rival.id
       }
     }
   })
@@ -276,17 +306,30 @@ function showMatrix(snapshot) {
   $('#matchups').hidden = hidden
   if (hidden) {
     lastMatrix = null
-    $('#matrix').replaceChildren()
-    $('#matrixFull').replaceChildren()
+    lastMatrixKey = ''
+    matrixTable.replaceChildren()
+    matrixFull.replaceChildren()
     if (matrixDialog.open) matrixDialog.close()
     return
   }
   lastMatrix = snapshot
-  renderMatrix($('#matrix'), snapshot, true)
-  if (matrixDialog.open) renderMatrix($('#matrixFull'), snapshot, false)
+  const matrixKey = JSON.stringify({ s: seasons.value, ids: rows.map(r => r.id), matrix })
+  if (matrixKey===lastMatrixKey) return
+  lastMatrixKey = matrixKey
+  renderMatrix(matrixTable, snapshot, true)
+  if (matrixDialog.open) renderMatrix(matrixFull, snapshot, false)
+}
+
+function clearThrottle() {
+  if (!throttleTimer) return
+  clearTimeout(throttleTimer)
+  throttleTimer = 0
 }
 
 export async function refresh() {
+  pendingBoard = false
+  clearThrottle()
+  lastRefreshAt = Date.now()
   const token = ++request
   const current = seasons.value==='current'
   if (!current || staticSite) $('#rankRemaining').hidden = true
@@ -329,7 +372,8 @@ export async function refresh() {
     if (!staticSite) {
       $('#openEntry').disabled = false
       $('#rankRemaining').hidden = running || done>=total
-      $('#entryRules').textContent = difficulty[complexity]+' · 锚点 100 · 相邻 200'
+      const nextRules = difficulty[complexity]+' · 锚点 100 · 相邻 200'
+      if ($('#entryRules').textContent!==nextRules) $('#entryRules').textContent = nextRules
     }
     const rank = snapshot.rows.findIndex(row=>row.id===mine)
     const place = rank<0 ? '' : snapshot.rows[rank].name+' · 第 '+(rank+1)+' 名'
@@ -337,14 +381,17 @@ export async function refresh() {
       running ? '排位进行中' : snapshot.error || done<total ? '赛程已中断' :
       snapshot.dripping ? '后台低功耗校准中' :
       total ? '赛程已完成' : '等待其他选手报名'
-    status.textContent = [phase,snapshot.error,place].filter(Boolean).join(' · ')
+    const nextPhase = [phase,snapshot.error,place].filter(Boolean).join(' · ')
     if (snapshot.diagnostics?.hardTimeouts) {
+      status.textContent = nextPhase
       const {hardTimeouts,lastHardTimeout:last} = snapshot.diagnostics
       const warning = document.createElement('strong')
       warning.textContent = '硬超时 '+hardTimeouts+' 局'
       if (last) warning.title = 'A '+last.a+' · B '+last.b+' · '+last.error+
         ' · #'+last.seed+' · 第 '+last.round+' 回合 · tick '+last.ticks
       status.append(' · ',warning)
+    } else if (status.childElementCount || status.textContent!==nextPhase) {
+      status.textContent = nextPhase
     }
     if (running) {
       progress.max = total
@@ -356,16 +403,23 @@ export async function refresh() {
     $('#openEntry').disabled = true
     $('#rankRemaining').hidden = true
     $('#localRanking').hidden = staticSite
-    $('#publishedStatus').textContent = current ? 'S2 暂不可用' : 'S1 暂不可用'
+    published.textContent = current ? 'S2 暂不可用' : 'S1 暂不可用'
     rows.replaceChildren()
     rows.closest('.tableWrap').hidden = true
     $('#matchups').hidden = true
+    lastTableKey = ''
+    lastMatrixKey = ''
+    lastMatrix = null
     if (matrixDialog.open) matrixDialog.close()
     status.textContent = staticSite ? '排行榜数据加载失败' : '未连接本机裁判'
   }
 }
 
-seasons.onchange = refresh
+seasons.onchange = () => {
+  lastTableKey = ''
+  lastMatrixKey = ''
+  refresh()
+}
 $('#rankRemaining').onclick = async () => {
   $('#rankRemaining').disabled = true
   try {
@@ -382,7 +436,7 @@ $('#openEntry').onclick = () => { if (!staticSite) entry.showModal() }
 $('#closeEntry').onclick = () => entry.close()
 $('#expandMatrix').onclick = () => {
   if (!lastMatrix) return
-  renderMatrix($('#matrixFull'), lastMatrix, false)
+  renderMatrix(matrixFull, lastMatrix, false)
   matrixDialog.showModal()
 }
 $('#closeMatrix').onclick = () => matrixDialog.close()
@@ -448,7 +502,40 @@ form.onsubmit = async event => {
   }
 }
 
+function flushBoard() {
+  if (!pendingBoard || seasons.value!=='current') return
+  if (document.hidden || document.body.classList.contains('battle-fullscreen')) return
+  pendingBoard = false
+  clearThrottle()
+  refresh()
+}
+
+function onBoardChange() {
+  if (seasons.value!=='current') return
+  if (document.hidden || document.body.classList.contains('battle-fullscreen')) {
+    pendingBoard = true
+    clearThrottle()
+    return
+  }
+  if (document.body.classList.contains('battle-running')) {
+    const wait = BOARD_PLAY_INTERVAL - (Date.now() - lastRefreshAt)
+    if (wait > 0) {
+      pendingBoard = true
+      if (!throttleTimer) {
+        throttleTimer = setTimeout(() => {
+          throttleTimer = 0
+          flushBoard()
+        }, wait)
+      }
+      return
+    }
+  }
+  pendingBoard = false
+  clearThrottle()
+  refresh()
+}
+
 refresh()
-window.addEventListener('boardchange',() => {
-  if (seasons.value==='current') refresh()
-})
+window.addEventListener('boardchange', onBoardChange)
+window.addEventListener('boardflush', flushBoard)
+document.addEventListener('visibilitychange', flushBoard)

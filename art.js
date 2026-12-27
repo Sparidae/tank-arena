@@ -11,6 +11,8 @@ const pad = 32
 const canvas = document.querySelector('#arena')
 const ctx = canvas.getContext('2d')
 const ground = document.createElement('canvas')
+const groundCtx = ground.getContext('2d')
+let lastAspect = 0
 const rect = (c,x,y,width,height,color) => {
   c.fillStyle = color
   c.fillRect(x,y,width,height)
@@ -55,15 +57,24 @@ export function portrait(canvas, side) {
 
 export function terrain(game) {
   const {width:w, height:h} = game.rules
-  const scale = w>2800 ? 1 : 2
-  ground.width = (w+pad*2)/2
-  ground.height = (h+pad*2)/2
-  canvas.width = ground.width*2*scale
-  canvas.height = ground.height*2*scale
-  document.documentElement.style.setProperty('--aspect',canvas.width/canvas.height)
+  const gw = (w+pad*2)/2, gh = (h+pad*2)/2
+  if (ground.width!==gw || ground.height!==gh) {
+    ground.width = gw
+    ground.height = gh
+  }
+  const cw = w+pad*2, ch = h+pad*2
+  if (canvas.width!==cw || canvas.height!==ch) {
+    canvas.width = cw
+    canvas.height = ch
+  }
+  const aspect = cw/ch
+  if (aspect!==lastAspect) {
+    lastAspect = aspect
+    canvas.parentElement?.style.setProperty('--aspect',aspect)
+  }
   ctx.imageSmoothingEnabled = false
-  ctx.setTransform(scale,0,0,scale,pad*scale,pad*scale)
-  const c = ground.getContext('2d')
+  ctx.setTransform(1,0,0,1,pad,pad)
+  const c = groundCtx
   const rand = randomInt(game.seed ?? 517+game.map*847)
   const pick = palette => palette[rand(palette.length)]
   const box = (x,y,width,height,color) => rect(c,Math.floor(x/2),Math.floor(y/2),
@@ -179,11 +190,11 @@ export function terrain(game) {
       box(a-2,b+4,4,2,'#567540')
     }
   })
-  for (let x=-28; x<w+50; x+=17) {
+  for (let x=-28; x<w+50; x+=24) {
     bush(x,-24+rand(8),26)
     bush(x,h+12+rand(10),26)
   }
-  for (let y=-20; y<h+24; y+=17) {
+  for (let y=-20; y<h+24; y+=24) {
     bush(-24+rand(10),y,26)
     bush(w+14+rand(8),y,26)
   }
@@ -467,9 +478,10 @@ function tank(t, wide) {
   }
 }
 
-let particles = []
+const particles = []
+export const hasParticles = () => particles.length > 0
 export function effects(game) {
-  if (!game.tick) particles = []
+  if (!game.tick) particles.length = 0
   for (const e of game.events) {
     const burst = e.type==='hit'
     for (let i=0; i<(burst ? 54 : 7); i++) {
@@ -524,14 +536,20 @@ export function draw(game, dt, labels) {
     rect(ctx,b.x-4,b.y-4,8,8,colors[2])
     rect(ctx,b.x-2,b.y-3,5,5,'#fffbe1')
   }
-  particles = particles.filter(p => {
+  let write = 0
+  for (let i=0; i<particles.length; i++) {
+    const p = particles[i]
     p.x += p.vx*dt
     p.y += p.vy*dt
     p.age += dt
-    const k=p.age/p.life, d=Math.round((1-k)*p.size)
-    rect(ctx,p.x-d/2,p.y-d/2,d,d,k<0.25 ? '#fff8b4' : k<0.5 ? '#ffc13c' : k<0.73 ? '#f15d23' : '#473d35')
-    return k<1
-  })
+    const k = p.age/p.life
+    if (k<1) {
+      const d = Math.round((1-k)*p.size)
+      if (d>0) rect(ctx,p.x-d/2,p.y-d/2,d,d,k<0.25 ? '#fff8b4' : k<0.5 ? '#ffc13c' : k<0.73 ? '#f15d23' : '#473d35')
+      particles[write++] = p
+    }
+  }
+  particles.length = write
   if (labels) {
     const { width: w, height: h } = game.rules
     for (const t of game.tanks) {

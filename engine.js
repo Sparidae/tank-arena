@@ -321,7 +321,7 @@ function fillMap(rand, width, height, tanks, walls, polygons, surfaces, complexi
 }
 
 const templateCache = new Map()
-const TEMPLATE_CACHE_MAX = 512
+const TEMPLATE_CACHE_MAX = typeof window !== 'undefined' ? 16 : 512
 
 function buildSurfaceGrid(surfaces, width, height) {
   const cell = rules.cell

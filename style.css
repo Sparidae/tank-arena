@@ -384,6 +384,10 @@ h2 { margin: 0; font-size: 17px }
   #leagueRows small, #leagueRows td div { font-size: 11px }
 }
 
+@media (min-width: 1100px) {
+  .workspace > #arenaMain, .workspace > #leagueHost { contain: strict }
+}
+
 /* Stacked single-column layout below 1100px */
 @media (max-width: 1099px) {
   .workspace { display: block; height: auto }
@@ -431,8 +435,7 @@ h2 { margin: 0; font-size: 17px }
 /* Battle-only cross-platform fullscreen */
 .fieldBtn {
   width: 36px; height: 36px; padding: 0; border-radius: 8px;
-  background: #101319a8; border: 1px solid #ffffff26; color: #eef2f8;
-  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  background: #101319cc; border: 1px solid #ffffff26; color: #eef2f8;
   box-shadow: 0 2px 10px #0006;
   transition: background .14s, border-color .14s, color .14s, opacity .18s;
 }
@@ -463,6 +466,7 @@ body.battle-fullscreen #arenaMain {
   display: flex; flex-direction: column; align-items: stretch; gap: 6px;
   padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   container-type: inline-size;
+  contain: strict;
 }
 body.battle-fullscreen .scoreboard { flex-shrink: 0; height: auto; padding: 2px 6px }
 body.battle-fullscreen #brawlBar { flex-shrink: 0; padding: 0 }
