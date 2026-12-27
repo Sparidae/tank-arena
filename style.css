@@ -517,6 +517,8 @@ body.battle-fullscreen.battle-rotated .fsBar { top: 6px; right: 6px }
     padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   }
   body.battle-fullscreen:not(.battle-rotated) .scoreboard { padding: 2px }
+  body.battle-fullscreen:not(.battle-rotated) .team > div { min-width: 0; max-width: 100% }
+  body.battle-fullscreen:not(.battle-rotated) .team .picker { max-width: 100% }
   body.battle-fullscreen:not(.battle-rotated) .team canvas { width: 30px }
   body.battle-fullscreen:not(.battle-rotated) #brawlGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px }
   body.battle-fullscreen:not(.battle-rotated) .brawlCard { padding: 5px 7px; gap: 6px }
