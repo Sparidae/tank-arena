@@ -16,6 +16,12 @@ const countButtons = [...document.querySelectorAll('.brawlCount button')]
 const brawlTop4 = $('#brawlTop4')
 const top2Match = $('#top2Match')
 const toggleNames = $('#toggleNames')
+const fullBtn = $('#full')
+const fieldFull = $('#fieldFull')
+const fsPlay = $('#fsPlay')
+const fsNames = $('#fsNames')
+const fsRotate = $('#fsRotate')
+const fsExit = $('#fsExit')
 const level = $('#level')
 const complexity = $('#complexity')
 const start = $('#start')
@@ -183,9 +189,13 @@ function nextRound(round,seed) {
 
 function setPlaying(value) {
   running = value
-  start.querySelector('use').setAttribute('href',running ? '#pause' : '#play')
-  start.querySelector('span').textContent = running ? '暂停对战' :
+  const icon = running ? '#pause' : '#play'
+  const label = running ? '暂停对战' :
     game.round>1 || game.tick ? '继续对战' : '开始对战'
+  start.querySelector('use').setAttribute('href', icon)
+  start.querySelector('span').textContent = label
+  fsPlay.querySelector('use').setAttribute('href', icon)
+  fsPlay.title = fsPlay.ariaLabel = label
 }
 
 function showTeams() {
@@ -197,7 +207,7 @@ function showTeams() {
       select.title = select.selectedOptions[0]?.text ?? '等待选手'
       card.querySelector('strong').textContent = players.length && pair[i] ? pair[i].name+' '+pair[i].version : '等待选手'
     })
-    start.disabled = !players.length
+    start.disabled = fsPlay.disabled = !players.length
     brawlTop4.disabled = topLoading || !players.length
     return
   }
@@ -208,7 +218,7 @@ function showTeams() {
     team.querySelector('strong').textContent = players.length && pair[i] ? pair[i].name+' '+pair[i].version : '等待选手'
     team.querySelector('.ammo').dataset.season = players.length && pair[i] ? playerSeason(pair[i]) ?? '' : ''
   })
-  start.disabled = !players.length
+  start.disabled = fsPlay.disabled = !players.length
   top2Match.disabled = topLoading || !players.length
 }
 
@@ -572,8 +582,89 @@ function togglePlay() {
   try { audio ??= new AudioContext() } catch {}
   setPlaying(!running)
 }
-start.onclick = togglePlay
+let battleFullscreen = false, battleRotated = false
+let nativeFullscreenOwned = false, nativeFullscreenActive = false
+const nativeFullscreenEl = () => document.fullscreenElement || document.webkitFullscreenElement || null
+
+function exitNativeFullscreen() {
+  const exit = document.exitFullscreen ?? document.webkitExitFullscreen
+  if (!exit || !nativeFullscreenEl()) return
+  try {
+    const res = exit.call(document)
+    if (res && typeof res.catch === 'function') res.catch(() => {})
+  } catch {}
+}
+
+function syncFullscreenOrientation() {
+  const portrait = window.innerHeight > window.innerWidth
+  fsRotate.hidden = !portrait
+  if (!portrait && battleRotated) {
+    battleRotated = false
+    document.body.classList.remove('battle-rotated')
+  }
+  fsRotate.setAttribute('aria-pressed', String(battleRotated))
+  fsRotate.title = fsRotate.ariaLabel = battleRotated ? '还原竖屏' : '横屏旋转 90°'
+}
+
+function setBattleFullscreen(on) {
+  const next = Boolean(on)
+  if (next === battleFullscreen) return
+  battleFullscreen = next
+  document.body.classList.toggle('battle-fullscreen', next)
+  const label = next ? '退出全屏' : '全屏观看战斗'
+  for (const btn of [fullBtn, fieldFull]) {
+    btn.setAttribute('aria-pressed', String(next))
+    btn.title = btn.ariaLabel = label
+  }
+  battleRotated = false
+  document.body.classList.remove('battle-rotated')
+  syncFullscreenOrientation()
+  if (next) {
+    const root = document.documentElement
+    const req = root.requestFullscreen ?? root.webkitRequestFullscreen
+    if (req && !nativeFullscreenEl()) {
+      nativeFullscreenOwned = true
+      try {
+        const res = req.call(root)
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => { nativeFullscreenOwned = false })
+        }
+      } catch {
+        nativeFullscreenOwned = false
+      }
+    }
+  } else {
+    nativeFullscreenOwned = false
+    nativeFullscreenActive = false
+    if (nativeFullscreenEl()) exitNativeFullscreen()
+  }
+}
+
+function onFullscreenChange() {
+  const active = !!nativeFullscreenEl()
+  if (active) {
+    if (battleFullscreen) {
+      nativeFullscreenActive = true
+    } else if (nativeFullscreenOwned) {
+      nativeFullscreenOwned = false
+      exitNativeFullscreen()
+    }
+  } else if (battleFullscreen && (nativeFullscreenActive || nativeFullscreenOwned)) {
+    nativeFullscreenActive = false
+    nativeFullscreenOwned = false
+    setBattleFullscreen(false)
+  } else {
+    nativeFullscreenActive = false
+  }
+}
+
+start.onclick = fsPlay.onclick = togglePlay
 window.addEventListener('keydown', event => {
+  if (event.key==='Escape' && battleFullscreen && !document.querySelector('dialog[open]')) {
+    event.preventDefault()
+    setBattleFullscreen(false)
+    return
+  }
   if (event.code!=='Space' || event.ctrlKey || event.altKey || event.metaKey || start.disabled) return
   if (document.querySelector('dialog[open]')) return
   const ignore = 'input,textarea,select,#matrix td,#leagueHost button,#leagueHost a'
@@ -587,19 +678,33 @@ rates.forEach((button,i) => button.onclick = () => {
   speed = 2**i
   rates.forEach(el => el.setAttribute('aria-pressed',el===button))
 })
-toggleNames.onclick = () => {
+function toggleTankNames() {
   showNames = !showNames
-  toggleNames.setAttribute('aria-pressed', String(showNames))
-  toggleNames.title = toggleNames.ariaLabel = showNames ? '隐藏坦克名称' : '显示坦克名称'
+  const label = showNames ? '隐藏坦克名称' : '显示坦克名称'
+  for (const btn of [toggleNames, fsNames]) {
+    btn.setAttribute('aria-pressed', String(showNames))
+    btn.title = btn.ariaLabel = label
+  }
   if (game) draw(game,0,showNames ? tankLabels() : null)
 }
+toggleNames.onclick = fsNames.onclick = toggleTankNames
 $('#volume').onclick = () => {
   sound = !sound
   $('#volume use').setAttribute('href',sound ? '#sound' : '#mute')
   $('#volume').ariaLabel = $('#volume').title = sound ? '静音' : '开启音效'
 }
-$('#full').onclick = () => document.fullscreenElement ?
-  document.exitFullscreen() : document.documentElement.requestFullscreen()
+fullBtn.onclick = fieldFull.onclick = () => setBattleFullscreen(!battleFullscreen)
+fsExit.onclick = () => setBattleFullscreen(false)
+fsRotate.onclick = () => {
+  if (!battleFullscreen || window.innerHeight <= window.innerWidth) return
+  battleRotated = !battleRotated
+  document.body.classList.toggle('battle-rotated', battleRotated)
+  syncFullscreenOrientation()
+}
+document.addEventListener('fullscreenchange', onFullscreenChange)
+document.addEventListener('webkitfullscreenchange', onFullscreenChange)
+window.addEventListener('resize', syncFullscreenOrientation)
+syncFullscreenOrientation()
 
 window.addEventListener('watchmatchup', ({ detail }) => watchMatchup(detail.a, detail.b))
 

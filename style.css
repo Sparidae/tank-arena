@@ -418,3 +418,57 @@ h2 { margin: 0; font-size: 17px }
   #matrixFull th:first-child { width: 104px; min-width: 104px; max-width: 104px; padding: 5px 6px; font-size: 11px }
   #matrixFull :is(th,td) { min-width: 54px }
 }
+
+/* Battle-only cross-platform fullscreen */
+.fieldBtn {
+  width: 36px; height: 36px; padding: 0; border-radius: 8px;
+  background: #101319a8; border: 1px solid #ffffff26; color: #eef2f8;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 2px 10px #0006;
+  transition: background .14s, border-color .14s, color .14s, opacity .18s;
+}
+.fieldBtn svg { width: 18px; height: 18px }
+.fieldBtn:hover { background: #1a202ce0; border-color: #ffffff4d; color: #fff }
+.fieldBtn:disabled { opacity: .45; cursor: not-allowed }
+.fieldBtn[aria-pressed="true"] { background: #262216d9; border-color: #a8862d; color: var(--gold) }
+.fieldBtn[aria-pressed="true"]:hover { background: #362f1ce6; color: #ffe585 }
+#fieldFull { position: absolute; top: 10px; right: 10px; z-index: 4; opacity: .72 }
+.field:hover #fieldFull, #fieldFull:hover, #fieldFull:focus-visible { opacity: 1 }
+.fsBar {
+  display: none; position: absolute; z-index: 5; align-items: center; gap: 6px;
+  top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+}
+@media (hover: none), (pointer: coarse) {
+  #fieldFull { opacity: .88; width: 40px; height: 40px }
+  .fsBar .fieldBtn { width: 40px; height: 40px }
+}
+@media (max-width: 720px) {
+  #fieldFull { top: 8px; right: 8px }
+}
+html:has(body.battle-fullscreen), body.battle-fullscreen { overflow: hidden; overscroll-behavior: none }
+body.battle-fullscreen :is(header, #leagueHost, .scoreboard, #brawlBar, .controls, #ruling) { display: none !important }
+body.battle-fullscreen #arenaMain { container-type: normal }
+body.battle-fullscreen #fieldFull { display: none }
+body.battle-fullscreen .fsBar { display: flex }
+body.battle-fullscreen .field {
+  position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh;
+  margin: 0; z-index: 900; background: #0b0e14;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 0; box-shadow: none;
+  container-type: size;
+}
+body.battle-fullscreen #arena {
+  width: min(100cqw, calc(100cqh * var(--aspect, 1.7692)));
+  height: min(100cqh, calc(100cqw / var(--aspect, 1.7692)));
+  max-width: 100%; max-height: 100%;
+}
+body.battle-fullscreen.battle-rotated .field {
+  inset: auto; top: 50%; left: 50%;
+  width: 100vh; width: 100dvh; height: 100vw;
+  transform: translate(-50%, -50%) rotate(90deg);
+  padding: env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) env(safe-area-inset-top);
+}
+body.battle-fullscreen.battle-rotated .fsBar {
+  top: calc(10px + env(safe-area-inset-right)); right: calc(10px + env(safe-area-inset-bottom));
+}
