@@ -8,6 +8,8 @@
 const SFX_NAMES = [
   'ar',
   'smg',
+  'smg-loop',
+  'smg-tail',
   'shotgun',
   'shotgun-choked',
   'choke-charge',
@@ -93,6 +95,8 @@ const HEAL_DONE_SFX = {
 const SFX_GAIN = {
   ar: 0.62,
   smg: 0.50,
+  'smg-loop': 0.56,
+  'smg-tail': 0.56,
   shotgun: 0.84,
   'shotgun-choked': 0.86,
   'choke-charge': 0.42,
@@ -118,8 +122,8 @@ const SFX_GAIN = {
   'hit-shield': 0.58,
   'hit-flesh': 0.58,
   kill: 0.94,
-  slide: 0.48,
-  jump: 0.44,
+  slide: 0.22,
+  jump: 0.20,
   dash: 0.70,
   phase: 0.74,
   scan: 0.78,
@@ -148,6 +152,8 @@ export function createAudio() {
   const lastPlayed = new Map();
   // Active tracked channeling voices keyed by `${channelType}_${tankIndex}` -> { src, env }
   const activeChannels = new Map();
+  // Active continuous R-99 full-auto loops keyed by ownerKey -> { src, env, gain, lastTick, timer }
+  const smgLoops = new Map();
 
   function getAudioContextCtor() {
     if (typeof window === 'undefined') return null;
@@ -298,17 +304,96 @@ export function createAudio() {
     }
   }
 
+  function stopSmgLoop(ownerKey, withTail = true, ac = ctx) {
+    const entry = smgLoops.get(ownerKey);
+    if (!entry) return;
+    smgLoops.delete(ownerKey);
+    if (entry.timer) clearTimeout(entry.timer);
+    const { src, env, gain } = entry;
+    try {
+      const now = ac ? ac.currentTime : 0;
+      const param = env?.gain;
+      if (param) {
+        if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
+        if (typeof param.setValueAtTime === 'function') param.setValueAtTime(Math.max(0.0001, param.value ?? 0.5), now);
+        if (typeof param.linearRampToValueAtTime === 'function') {
+          param.linearRampToValueAtTime(0.0001, now + 0.018);
+        } else {
+          param.value = 0;
+        }
+      }
+      if (src && typeof src.stop === 'function') {
+        src.stop(now + 0.022);
+      }
+    } catch {
+      // Ignore already-stopped source errors
+    }
+    if (withTail && ac && !muted && volume > 0 && buffers.has('smg-tail')) {
+      playSample(ac, 'smg-tail', { gain, jitter: 0.015 });
+    }
+  }
+
+  function stopAllSmgLoops(withTail = false, ac = ctx) {
+    for (const key of Array.from(smgLoops.keys())) {
+      stopSmgLoop(key, withTail, ac);
+    }
+  }
+
+  function touchSmgLoop(ac, ownerKey, gScale, tick) {
+    const loopBuf = buffers.get('smg-loop');
+    if (!loopBuf) return false;
+
+    const existing = smgLoops.get(ownerKey);
+    if (existing) {
+      existing.lastTick = tick ?? existing.lastTick;
+      if (existing.timer) clearTimeout(existing.timer);
+      existing.timer = setTimeout(() => stopSmgLoop(ownerKey, true), 115);
+      return true;
+    }
+
+    const src = ac.createBufferSource();
+    src.buffer = loopBuf;
+    src.loop = true;
+    src.playbackRate.value = 1 + (Math.random() * 2 - 1) * 0.015;
+
+    const env = ac.createGain();
+    const peakGain = (SFX_GAIN['smg-loop'] ?? 0.56) * gScale;
+    const now = ac.currentTime;
+    if (typeof env.gain.setValueAtTime === 'function' && typeof env.gain.linearRampToValueAtTime === 'function') {
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peakGain, now + 0.004);
+    } else {
+      env.gain.value = peakGain;
+    }
+
+    src.connect(env);
+    env.connect(masterGain);
+    src.start(now);
+
+    const entry = {
+      src,
+      env,
+      gain: gScale,
+      lastTick: tick ?? 0,
+      timer: setTimeout(() => stopSmgLoop(ownerKey, true), 115),
+    };
+    smgLoops.set(ownerKey, entry);
+    return true;
+  }
+
   function stopAllChannelsForTank(tankIndex, ac = ctx) {
     if (tankIndex == null) return;
     stopChannel(`heal_${tankIndex}`, ac);
     stopChannel(`amp_${tankIndex}`, ac);
     stopChannel(`reload_${tankIndex}`, ac);
+    stopSmgLoop(tankIndex, true, ac);
   }
 
   function stopAllChannels(ac = ctx) {
     for (const key of Array.from(activeChannels.keys())) {
       stopChannel(key, ac);
     }
+    stopAllSmgLoops(false, ac);
   }
 
   // ---- Procedural fallback (used only before .wav finishes decoding) ----
@@ -507,9 +592,7 @@ export function createAudio() {
 
   // ---- Event-level handlers with smart rate-limiting ----
 
-  function playShot(ac, ev, isSquad, prevFocusChoke = 0) {
-    // Global shot rate limiter prevents harsh stacking during 3v3 multi-tank firefights
-    if (!canPlay('shot_global', isSquad ? 0.034 : 0.020, ac)) return;
+  function playShot(ac, ev, isSquad, prevFocusChoke = 0, tick = 0) {
     const weapon = ev.weaponId ?? ev.weapon ?? 'flatline';
     const ownerKey = ev.ownerIndex ?? ev.tankIndex ?? ev.side ?? 0;
 
@@ -523,6 +606,16 @@ export function createAudio() {
       }
     }
 
+    const gScale = isSquad ? 0.78 : 1.0;
+
+    // R-99 uses seamless continuous auto-fire loop + mechanical stop/reverb tail (zero comb stutter!)
+    if (sampleName === 'smg' && touchSmgLoop(ac, ownerKey, gScale, tick)) {
+      return;
+    }
+
+    // Global shot rate limiter prevents harsh stacking during 3v3 multi-tank firefights
+    if (!canPlay('shot_global', isSquad ? 0.034 : 0.020, ac)) return;
+
     const key = `shot_${sampleName}_${ownerKey}`;
     const minGap =
       sampleName === 'smg'
@@ -534,7 +627,6 @@ export function createAudio() {
             : 0.048;
     if (!canPlay(key, minGap, ac)) return;
 
-    const gScale = isSquad ? 0.78 : 1.0;
     // Devotion playbackRate ramps smoothly with spin (0.82 -> 1.28)
     let rate = 1.0;
     let jitter = 0.02;
@@ -548,6 +640,7 @@ export function createAudio() {
 
   function playReloadStart(ac, ev, isSquad) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
+    stopSmgLoop(tankIdx, true, ac);
     if (!canPlay(`reload_${tankIdx}`, 0.18, ac)) return;
     const weapon = ev.weaponId ?? ev.weapon ?? 'flatline';
     const sampleName = WEAPON_RELOAD_SFX[weapon] ?? 'reload';
@@ -635,7 +728,10 @@ export function createAudio() {
 
   function setMuted(val) {
     muted = !!val;
-    if (muted) stopChannel('choke_focus');
+    if (muted) {
+      stopChannel('choke_focus');
+      stopAllSmgLoops(false);
+    }
     applyMasterGain();
   }
 
@@ -650,7 +746,10 @@ export function createAudio() {
     if (volume > 0 && muted) {
       muted = false;
     }
-    if (volume <= 0) stopChannel('choke_focus');
+    if (volume <= 0) {
+      stopChannel('choke_focus');
+      stopAllSmgLoops(false);
+    }
     applyMasterGain();
   }
 
@@ -694,6 +793,7 @@ export function createAudio() {
 
     if (muted || volume <= 0) {
       stopChannel('choke_focus');
+      stopAllSmgLoops(false);
       return;
     }
 
@@ -704,6 +804,27 @@ export function createAudio() {
     const prevFocusChoke = lastFocusChoke;
     // Update continuous Peacekeeper Precision Choke hum for controlled tank
     updateChokeHum(ac, state);
+
+    // Stop any R-99 auto-fire loop whose tank stopped firing (>= 2 ticks idle, reloading, or dead)
+    if (smgLoops.size > 0 && tick != null) {
+      const firedR99Owners = new Set();
+      for (const ev of list) {
+        const k = ev.kind ?? ev.type;
+        if (k === 'fire' || k === 'shot') {
+          const w = ev.weaponId ?? ev.weapon;
+          if (w === 'r99' || w === 'smg') {
+            firedR99Owners.add(ev.ownerIndex ?? ev.tankIndex ?? ev.side ?? 0);
+          }
+        }
+      }
+      for (const [ownerKey, entry] of Array.from(smgLoops.entries())) {
+        if (firedR99Owners.has(ownerKey)) continue;
+        const tank = typeof ownerKey === 'number' ? state?.tanks?.[ownerKey] : null;
+        if ((tank && (!tank.alive || tank.reloadTicks > 0)) || tick - entry.lastTick >= 2) {
+          stopSmgLoop(ownerKey, true, ac);
+        }
+      }
+    }
 
     if (list.length === 0) return;
 
@@ -745,7 +866,7 @@ export function createAudio() {
 
       if (kind === 'fire' || kind === 'shot') {
         if (shotsThisTick >= maxShotsPerTick) continue;
-        playShot(ac, ev, isSquad, prevFocusChoke);
+        playShot(ac, ev, isSquad, prevFocusChoke, tick ?? 0);
         shotsThisTick++;
         budget--;
       } else if (kind === 'reloadStart' || kind === 'reload_start') {
