@@ -49,6 +49,7 @@ const KEYBIND_SPEC = [
   { id: 'jump', label: '跳跃 / 艾许冲刺', def: 'Space' },
   { id: 'tactical', label: '小技能', def: 'KeyQ' },
   { id: 'reload', label: '换弹', def: 'KeyR' },
+  { id: 'chargeWeapon', label: '哨兵充能', def: 'KeyB' },
   { id: 'healCell', label: '小电', def: 'Digit4' },
   { id: 'healBattery', label: '大电', def: 'Digit5' },
   { id: 'healMedkit', label: '大血', def: 'Digit6' },
@@ -178,17 +179,17 @@ const app = {
   flags: { ...DEFAULT_FLAGS },
   rangePlayer: {
     hero: HERO_LIST[0]?.id || 'wraith',
-    weapon: 'ar',
+    weapon: 'flatline',
   },
   // 3v3 Arenas default rosters (0..2 Blue team, 3..5 Red team)
   arenaHumanIndex: null, // null | 0..5 (at most 1 human-controlled tank in 3v3)
   squads: [
-    { team: 0, hero: 'wraith', weapon: 'smg', botId: 'rusher' },
-    { team: 0, hero: 'gibraltar', weapon: 'shotgun', botId: 'tactical' },
-    { team: 0, hero: 'bloodhound', weapon: 'ar', botId: 'marksman' },
-    { team: 1, hero: 'ash', weapon: 'ar', botId: 'rusher' },
-    { team: 1, hero: 'bangalore', weapon: 'smg', botId: 'tactical' },
-    { team: 1, hero: 'rampart', weapon: 'sniper', botId: 'marksman' },
+    { team: 0, hero: 'wraith', weapon: 'r99', botId: 'rusher' },
+    { team: 0, hero: 'gibraltar', weapon: 'peacekeeper', botId: 'tactical' },
+    { team: 0, hero: 'bloodhound', weapon: 'flatline', botId: 'marksman' },
+    { team: 1, hero: 'ash', weapon: 'flatline', botId: 'rusher' },
+    { team: 1, hero: 'bangalore', weapon: 'devotion', botId: 'tactical' },
+    { team: 1, hero: 'rampart', weapon: 'sentinel', botId: 'marksman' },
   ],
   bots: [],
   botMems: [],
@@ -208,6 +209,8 @@ const latched = {
   jump: false,
   tactical: false,
   reload: false,
+  chargeWeapon: false,
+  cancelCharge: false,
 };
 const pointer = {
   active: false,
@@ -258,7 +261,7 @@ function getTankWeaponInfo(tank, slotIndex = 0) {
     return { id: entry, def, ammo: ammoArr[slotIndex] ?? def.magSize, mag: def.magSize };
   }
   if (entry && typeof entry === 'object') {
-    const id = entry.id || entry.weaponId || 'ar';
+    const id = entry.id || entry.weaponId || 'flatline';
     const def = WEAPONS[id] || WEAPON_LIST[0];
     return { id, def, ammo: entry.ammo ?? def.magSize, mag: entry.magSize ?? def.magSize };
   }
@@ -490,6 +493,8 @@ function clearInputs() {
   latched.jump = false;
   latched.tactical = false;
   latched.reload = false;
+  latched.chargeWeapon = false;
+  latched.cancelCharge = false;
   slideToggled = false;
   slideObservedActive = false;
   slideTogglePendingTicks = 0;
@@ -614,6 +619,13 @@ function buildHumanAction(tank) {
   const forward = clamp(wx * ca + wy * sa, -1, 1);
   const strafe = clamp(-wx * sa + wy * ca, -1, 1);
 
+  const fire = pointer.down;
+  if (fire) {
+    healIntent = null;
+    healIntentTicks = 0;
+    healObservedActive = false;
+  }
+
   let turn = 0;
   if (pointer.active) {
     const world = renderer.screenToWorld(pointer.clientX, pointer.clientY);
@@ -624,17 +636,13 @@ function buildHumanAction(tank) {
       if (dx * dx + dy * dy > 4) {
         const targetAngle = Math.atan2(dy, dx);
         const diff = wrapAngle(targetAngle - tank.angle);
-        const maxStep = (RULES.move.maxTurnRadPerSec || 7.5) * (RULES.dt || 0.05);
+        const turnRate = fire
+          ? (RULES.move.fireTurnRadPerSec || RULES.move.maxTurnRadPerSec || 4.8)
+          : (RULES.move.maxTurnRadPerSec || 6.2);
+        const maxStep = turnRate * (RULES.dt || 0.05);
         turn = maxStep > 0 ? clamp(diff / maxStep, -1, 1) : 0;
       }
     }
-  }
-
-  const fire = pointer.down;
-  if (fire) {
-    healIntent = null;
-    healIntentTicks = 0;
-    healObservedActive = false;
   }
 
   const action = {
@@ -649,12 +657,16 @@ function buildHumanAction(tank) {
     jump: latched.jump || held.has(keybinds.jump),
     tactical: latched.tactical,
     dash: false,
+    chargeWeapon: latched.chargeWeapon,
+    cancelCharge: latched.cancelCharge,
     heal: healIntent,
   };
 
   latched.jump = false;
   latched.tactical = false;
   latched.reload = false;
+  latched.chargeWeapon = false;
+  latched.cancelCharge = false;
 
   return action;
 }
@@ -1023,7 +1035,55 @@ function updatePlayHud(tank) {
     setText($('hudWep0Ammo'), `${info.ammo}/${info.mag}`);
   }
 
+  // Dynamic Weapon-Mechanic Meter (Peacekeeper Choke / Sentinel Amp / Devotion Spin-Up)
   const sup = getSupplies(tank);
+  const mechEl = $('hudWepMech');
+  const mechLabel = $('hudWepMechLabel');
+  const mechFill = $('hudWepMechFill');
+  const dt = RULES.dt || 0.05;
+
+  if (info.id === 'peacekeeper') {
+    mechEl.hidden = false;
+    mechEl.dataset.mech = 'choke';
+    const choke = clamp(tank.choke ?? 0, 0, 1);
+    setText(mechLabel, `收束 ${Math.round(choke * 100)}%`);
+    setWidth(mechFill, choke * 100);
+  } else if (info.id === 'sentinel') {
+    mechEl.hidden = false;
+    const ch = tank.ampChannel;
+    const chLeft = typeof ch === 'number' ? ch : (ch?.ticksLeft ?? ch?.remaining ?? 0);
+    const chTotal = (typeof ch === 'object' && ch ? (ch.totalTicks ?? ch.total) : null) || info.def.ampChargeTicks || 50;
+    const ampTicks = tank.sentinelAmpTicks ?? 0;
+    const ampMax = tank.sentinelAmpMaxTicks || info.def.ampDurationTicks || 800;
+
+    if (ch && chLeft > 0) {
+      mechEl.dataset.mech = 'amp-channel';
+      setText(mechLabel, `充能 ${(chLeft * dt).toFixed(1)}s`);
+      setWidth(mechFill, (1 - chLeft / Math.max(chTotal, 1)) * 100);
+    } else if (ampTicks > 0) {
+      mechEl.dataset.mech = 'amp-active';
+      setText(mechLabel, `增幅 ${(ampTicks * dt).toFixed(1)}s`);
+      setWidth(mechFill, (ampTicks / Math.max(ampMax, 1)) * 100);
+    } else {
+      mechEl.dataset.mech = 'amp-idle';
+      const keyL = formatKeyCode(keybinds.chargeWeapon);
+      const cost = info.def.ampCellCost ?? 1;
+      setText(mechLabel, sup.cell >= cost ? `[${keyL}] 充能` : `充能(缺小电)`);
+      setWidth(mechFill, 0);
+    }
+  } else if (info.id === 'devotion') {
+    mechEl.hidden = false;
+    mechEl.dataset.mech = 'spin';
+    const spin = clamp(tank.spin ?? 0, 0, 1);
+    const rpmMin = info.def.rpmMin ?? 300;
+    const rpmMax = info.def.rpmMax ?? 900;
+    const curRpm = Math.round(tank.currentRpm ?? (rpmMin + (rpmMax - rpmMin) * spin));
+    setText(mechLabel, `转速 ${curRpm}`);
+    setWidth(mechFill, spin * 100);
+  } else {
+    mechEl.hidden = true;
+  }
+
   const activeHeal = getTankHeal(tank);
   setText($('hudCellCnt'), sup.cell);
   setText($('hudBatCnt'), sup.battery);
@@ -1393,6 +1453,7 @@ function wireEvents() {
     }
     else if (code === keybinds.tactical) latched.tactical = true;
     else if (code === keybinds.reload) latched.reload = true;
+    else if (code === keybinds.chargeWeapon) latched.chargeWeapon = true;
     else if (code === keybinds.healCell) toggleHealIntent('cell');
     else if (code === keybinds.healBattery) toggleHealIntent('battery');
     else if (code === keybinds.healMedkit) toggleHealIntent('medkit');
@@ -1400,6 +1461,7 @@ function wireEvents() {
       healIntent = null;
       healIntentTicks = 0;
       healObservedActive = false;
+      latched.cancelCharge = true;
     }
   });
 
@@ -1429,7 +1491,7 @@ function syncSlideModeUI() {
 }
 
 // Init
-const versionTag = S3_VERSION || 'v0.5';
+const versionTag = S3_VERSION || 'v0.6';
 document.title = `Apex Tanks · S3 ${versionTag}`;
 setText($('versionBadge'), `S3 · ${versionTag}`);
 const s2Switch = $('s2Switch');

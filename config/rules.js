@@ -1,4 +1,4 @@
-export const S3_VERSION = 'v0.5';
+export const S3_VERSION = 'v0.6';
 
 export const DEFAULT_FLAGS = Object.freeze({
   fogOfWar: true,
@@ -49,7 +49,8 @@ export const DEFAULT_RULES = deepFreeze({
     airTimeTicks: 11,
     airControl: 0.14,
     airReverseDecelPerSec: 220,
-    maxTurnRadPerSec: 7.5,
+    maxTurnRadPerSec: 6.2,
+    fireTurnRadPerSec: 4.8,
     inputBufferTicks: 3,
     accel: 1600,
     decel: 1400,

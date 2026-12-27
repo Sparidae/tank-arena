@@ -43,7 +43,7 @@ const FALLBACK_HERO = {
   accent: '#cbd5e1',
   palette: ['#334155', '#475569', '#64748b', '#94a3b8', '#cbd5e1'],
 };
-const FALLBACK_WEAPON = { id: 'ar', shortName: 'AR', color: '#fde047', spreadDeg: 3, tracerLen: 26 };
+const FALLBACK_WEAPON = { id: 'flatline', shortName: '平行步枪', color: '#38bdf8', baseSpreadDeg: 0.8, spreadDeg: 1.5, tracerLen: 26 };
 
 function rect(c, x, y, w, h, color) {
   c.fillStyle = color;
@@ -56,7 +56,7 @@ function getHero(tank) {
 }
 
 function getWeaponId(tank) {
-  if (!tank) return 'ar';
+  if (!tank) return 'flatline';
   if (typeof tank.activeWeapon === 'string') return tank.activeWeapon;
   if (Array.isArray(tank.weapons)) {
     const idx = tank.weaponSlot ?? tank.activeSlot ?? 0;
@@ -64,7 +64,7 @@ function getWeaponId(tank) {
     if (typeof entry === 'string') return entry;
     if (entry && typeof entry.id === 'string') return entry.id;
   }
-  return tank.weaponId ?? 'ar';
+  return tank.weaponId ?? 'flatline';
 }
 
 function getWeapon(id) {
@@ -799,8 +799,32 @@ export function createRenderer(canvas) {
         const wId = ev.weaponId ?? ev.weapon;
         const w = getWeapon(wId);
         const angle = ev.angle ?? 0;
-        const size = wId === 'shotgun' ? 20 : wId === 'sniper' ? 22 : wId === 'smg' ? 11 : 14;
-        spawnMuzzleFlash(ex, ey, angle, w.color ?? '#fde047', size);
+        const isAmpedSentinel = (wId === 'sentinel' || wId === 'sniper') && !!ev.amped;
+        const size = (wId === 'peacekeeper' || wId === 'shotgun') ? 21
+          : (wId === 'sentinel' || wId === 'sniper') ? (isAmpedSentinel ? 28 : 23)
+          : (wId === 'devotion') ? (15 + Math.round((ev.spin ?? 0) * 6))
+          : (wId === 'r99' || wId === 'smg') ? 11 : 15;
+        const flashColor = isAmpedSentinel ? (w.ampedColor ?? '#38e8ff') : (w.color ?? '#fde047');
+        spawnMuzzleFlash(ex, ey, angle, flashColor, size);
+      } else if (kind === 'ampReady') {
+        if (!visible) continue;
+        rings.push({ x: ex, y: ey, r0: 12, r1: 58, color: '#38e8ff', width: 3.5, age: 0, life: 0.42 });
+        rings.push({ x: ex, y: ey, r0: 6, r1: 36, color: '#ffffff', width: 2.2, age: 0, life: 0.28 });
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          particles.push({
+            x: ex + Math.cos(a) * 14,
+            y: ey + Math.sin(a) * 14,
+            vx: Math.cos(a) * 95,
+            vy: Math.sin(a) * 95,
+            size: 6,
+            palette: 'shield',
+            color: '#38e8ff',
+            age: 0,
+            life: 0.34,
+            drag: 0.9,
+          });
+        }
       } else if (kind === 'hit' || kind === 'damage') {
         if (!visible) continue;
         const dmg = Math.round(ev.damage ?? ev.amount ?? 0);
@@ -1366,55 +1390,119 @@ export function createRenderer(canvas) {
     }
   }
 
-  function drawPixelWeaponBarrel(weaponId, pal, weaponColor) {
+  function drawPixelWeaponBarrel(weaponId, pal, weaponColor, tank = null) {
     const [, shadow, base, light, shine] = pal;
     const box = (x, y, w, h, c) => rect(ctx, x, y, w, h, c);
 
-    if (weaponId === 'sniper') {
-      // Extra-long slender precision rail barrel
-      box(2, -4, 38, 8, INK);
-      box(32, -6, 10, 12, INK);
-      box(6, -2, 30, 4, shadow);
-      box(8, -2, 28, 2, light);
-      box(34, -4, 6, 8, base);
-      box(34, -4, 6, 2, shine);
-      box(16, -4, 14, 2, weaponColor);
-      box(16, 2, 14, 2, weaponColor);
-    } else if (weaponId === 'shotgun') {
-      // Wide chunky twin-port scatter barrel
-      box(2, -7, 26, 14, INK);
-      box(22, -8, 9, 16, INK);
+    if (weaponId === 'sentinel' || weaponId === 'sniper') {
+      // Sentinel: extra-long precision rail sniper with side charge coils
+      const isAmped = (tank?.sentinelAmpTicks ?? 0) > 0;
+      const isCharging = !!(tank?.ampChannel && (typeof tank.ampChannel === 'number' ? tank.ampChannel > 0 : (tank.ampChannel.ticksLeft ?? 0) > 0));
+      const coilCol = (isAmped || isCharging) ? '#38e8ff' : weaponColor;
+
+      box(2, -5, 40, 10, INK);
+      box(34, -6, 10, 12, INK);
+      box(6, -3, 30, 6, shadow);
+      box(8, -3, 28, 2, light);
+      box(36, -4, 6, 8, base);
+      box(36, -4, 6, 2, shine);
+      // Parallel side energy rail coils
+      box(12, -5, 20, 2, coilCol);
+      box(12, 3, 20, 2, coilCol);
+
+      // Crackling electric-cyan arcs on barrel when amped or charging
+      if (isAmped || isCharging) {
+        const pulse = 0.55 + 0.45 * Math.sin(elapsed * 26);
+        ctx.save();
+        ctx.globalAlpha = isAmped ? (0.72 + 0.28 * pulse) : (0.45 + 0.35 * pulse);
+        box(38, -3, 6, 6, '#38e8ff');
+        box(40, -1, 4, 2, '#ffffff');
+        // Jagged electric lightning arcs hugging the rail barrel
+        ctx.strokeStyle = '#38e8ff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(10, -5);
+        for (let x = 14; x <= 40; x += 6) {
+          const j = Math.sin(elapsed * 48 + x * 0.9) * 4.5;
+          ctx.lineTo(x, (x % 12 === 0 ? -4 : 4) + j * 0.5);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (weaponId === 'peacekeeper' || weaponId === 'shotgun') {
+      // Peacekeeper: wide twin-prong lever-action energy choke fork
+      const choke = clamp(tank?.choke ?? 0, 0, 1);
+      const railCol = choke > 0.08 ? '#38e8ff' : weaponColor;
+
+      box(2, -7, 25, 14, INK);
+      box(22, -8, 10, 16, INK);
       box(6, -5, 18, 10, shadow);
       box(8, -5, 16, 3, light);
-      box(24, -6, 5, 5, base);
-      box(24, 1, 5, 5, base);
-      box(26, -5, 3, 3, weaponColor);
-      box(26, 2, 3, 3, weaponColor);
-    } else if (weaponId === 'smg') {
-      // Compact rapid barrel + bright shroud vents
+      // Iconic Peacekeeper twin choke prongs
+      box(24, -7, 6, 5, base);
+      box(24, 2, 6, 5, base);
+      box(26, -6, 4, 3, railCol);
+      box(26, 3, 4, 3, railCol);
+      // Central choke emitter gap glow
+      if (choke > 0.04) {
+        ctx.save();
+        ctx.globalAlpha = 0.35 + choke * 0.65;
+        box(24, -2, 6, 4, '#38e8ff');
+        box(26, -1, 4, 2, '#ffffff');
+        ctx.restore();
+      }
+    } else if (weaponId === 'r99' || weaponId === 'smg') {
+      // R-99: compact rapid SMG barrel with bright gold cooling vents & shroud
       box(2, -5, 24, 10, INK);
       box(6, -3, 18, 6, shadow);
       box(8, -3, 16, 2, light);
-      box(14, -3, 3, 2, weaponColor);
-      box(19, -3, 3, 2, weaponColor);
+      box(11, -3, 3, 2, weaponColor);
+      box(16, -3, 3, 2, weaponColor);
+      box(21, -3, 3, 2, weaponColor);
       box(24, -4, 4, 8, base);
       box(24, -4, 4, 2, shine);
-    } else if (weaponId === 'pistol') {
-      // Short heavy Wingman cannon
-      box(2, -5, 22, 10, INK);
-      box(6, -3, 16, 6, shadow);
-      box(8, -3, 14, 2, light);
-      box(20, -4, 5, 8, weaponColor);
-      box(20, -4, 5, 2, shine);
+    } else if (weaponId === 'devotion') {
+      // Devotion: heavy reinforced plasma LMG shroud with triple capacitor fins & spin heat glow
+      const spin = clamp(tank?.spin ?? 0, 0, 1);
+      if (spin > 0.04) {
+        ctx.save();
+        const flicker = 0.7 + 0.3 * Math.sin(elapsed * (18 + spin * 42));
+        const glowCol = spin > 0.65 ? '#facc15' : '#34d399';
+        const hotCol = spin > 0.75 ? '#fb923c' : '#fde047';
+        ctx.globalAlpha = (0.22 + spin * 0.55) * flicker;
+        box(8, -10, 28, 20, glowCol);
+        ctx.globalAlpha = (0.35 + spin * 0.6) * flicker;
+        box(14, -8, 22, 16, hotCol);
+        ctx.restore();
+      }
+
+      box(2, -7, 32, 14, INK);
+      box(28, -6, 8, 12, INK);
+      box(6, -5, 24, 10, shadow);
+      box(8, -5, 22, 3, light);
+      // Triple energy capacitor fins (intensify emerald -> amber-gold with spin)
+      const finCol = spin > 0.7 ? '#fb923c' : spin > 0.35 ? '#facc15' : weaponColor;
+      box(10, -6, 4, 12, finCol);
+      box(17, -6, 4, 12, finCol);
+      box(24, -6, 4, 12, finCol);
+      // Rotary muzzle block
+      box(30, -4, 5, 8, base);
+      box(30, -4, 5, 2, spin > 0.5 ? '#fef9c3' : shine);
     } else {
-      // Classic S2 AR cannon silhouette
-      box(0, -5, 31, 10, INK);
-      box(23, -7, 9, 14, INK);
-      box(6, -3, 23, 6, shadow);
-      box(8, -3, 20, 3, light);
-      box(25, -5, 5, 9, base);
-      box(25, -5, 5, 3, shine);
-      box(14, -2, 6, 2, weaponColor);
+      // Flatline (heavy bullpup AR) & fallback AR silhouette
+      box(0, -6, 31, 12, INK);
+      box(24, -7, 9, 14, INK);
+      box(5, -4, 22, 8, shadow);
+      box(7, -4, 20, 3, light);
+      // Twin side rail trim in Flatline cyan
+      box(10, -4, 12, 2, weaponColor);
+      box(10, 2, 12, 2, weaponColor);
+      // Angled heavy compensator muzzle
+      box(26, -5, 5, 10, base);
+      box(26, -5, 5, 3, shine);
     }
   }
 
@@ -1911,12 +1999,33 @@ export function createRenderer(canvas) {
     drawHeroHull(heroId, pal, outlineCol, velSpd, treadShift);
     ctx.restore();
 
-    // 6b. Rotating Hero-distinct Turret + Weapon-Distinct Pixel Barrel + Gibraltar Gun Shield
+    // 6b. Rotating Hero-distinct Turret + Weapon-Distinct Pixel Barrel + Signature Weapon VFX + Gibraltar Gun Shield
     ctx.save();
     ctx.rotate(tank.angle ?? 0);
     ctx.scale(scaleX, scaleY);
 
-    drawPixelWeaponBarrel(weaponId, pal, weapon.color ?? '#fde047');
+    // Peacekeeper converging cyan choke guide lines from muzzle
+    if (weaponId === 'peacekeeper' && (tank.choke ?? 0) > 0.04) {
+      const choke = clamp(tank.choke, 0, 1);
+      const wideHalf = weapon.spreadHalfDeg ?? 11.5;
+      const tightHalf = weapon.chokeMinHalfDeg ?? 2.2;
+      const halfRad = ((wideHalf + (tightHalf - wideHalf) * choke) * Math.PI) / 180;
+      const guideLen = 190 + choke * 70;
+      ctx.save();
+      ctx.strokeStyle = choke > 0.88 ? 'rgba(194, 245, 255, 0.85)' : `rgba(56, 232, 255, ${0.28 + choke * 0.52})`;
+      ctx.lineWidth = choke > 0.88 ? 2.2 : 1.6;
+      ctx.setLineDash([10, 6]);
+      ctx.beginPath();
+      ctx.moveTo(28, -4);
+      ctx.lineTo(28 + Math.cos(-halfRad) * guideLen, -4 + Math.sin(-halfRad) * guideLen);
+      ctx.moveTo(28, 4);
+      ctx.lineTo(28 + Math.cos(halfRad) * guideLen, 4 + Math.sin(halfRad) * guideLen);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    drawPixelWeaponBarrel(weaponId, pal, weapon.color ?? '#38bdf8', tank);
     drawHeroTurret(heroId, pal, outlineCol, isPhasing, hero.accent);
 
     // Gibraltar frontal curved pixel-glow Gun Shield arc
@@ -1985,6 +2094,14 @@ export function createRenderer(canvas) {
       progress = clamp(1 - left / Math.max(1, total), 0, 1);
       color = tank.heal.kind === 'medkit' ? '#4ade80' : '#57ccff';
       label = tank.heal.kind === 'battery' ? 'BAT' : tank.heal.kind === 'medkit' ? 'MED' : 'CELL';
+    } else if (tank.ampChannel && (typeof tank.ampChannel === 'number' ? tank.ampChannel > 0 : (tank.ampChannel.ticksLeft ?? 0) > 0)) {
+      const w = getWeapon(getWeaponId(tank));
+      const isObj = typeof tank.ampChannel === 'object';
+      const total = (isObj ? (tank.ampChannel.totalTicks || tank.ampChannel.maxTicks) : null) || w.ampChargeTicks || 50;
+      const left = isObj ? (tank.ampChannel.ticksLeft ?? 0) : tank.ampChannel;
+      progress = clamp(1 - left / Math.max(1, total), 0, 1);
+      color = '#38e8ff';
+      label = 'AMP';
     } else if ((tank.reloadTicks ?? 0) > 0) {
       const w = getWeapon(getWeaponId(tank));
       const total = tank.reloadTotalTicks || w.reloadTicks || 34;
@@ -2314,12 +2431,46 @@ export function createRenderer(canvas) {
       const wId = b.weaponId ?? b.weapon;
       const w = getWeapon(wId);
       const sm = SIDE_META[bTeam] ?? SIDE_META[0];
-      const baseCol = b.amped ? '#fde047' : (b.color ?? w.color ?? sm.pal[2]);
+      const isSentinel = wId === 'sentinel' || wId === 'sniper';
+      const isAmpedSentinel = isSentinel && !!b.amped;
+      const baseCol = isAmpedSentinel
+        ? (w.ampedColor ?? '#38e8ff')
+        : b.amped
+          ? '#fde047'
+          : (b.color ?? w.color ?? sm.pal[2]);
       const spd = Math.hypot(b.vx || 0, b.vy || 0) || 1;
       const ux = b.vx / spd;
       const uy = b.vy / spd;
-      const tailSteps = wId === 'sniper' ? 5 : wId === 'shotgun' ? 2 : 3;
-      const stepDist = wId === 'sniper' ? 9 : 7;
+      const tailSteps = isAmpedSentinel ? 8 : isSentinel ? 6 : (wId === 'peacekeeper' || wId === 'shotgun') ? 2 : wId === 'devotion' ? 4 : 3;
+      const stepDist = isSentinel ? 10 : 7;
+
+      // Electrified rail beam trail for amped Sentinel shots
+      if (isAmpedSentinel) {
+        const beamLen = w.tracerLen ?? 56;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 232, 255, 0.45)';
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(b.x - ux * beamLen, b.y - uy * beamLen);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#38e8ff';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(b.x - ux * beamLen, b.y - uy * beamLen);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(b.x - ux * (beamLen * 0.72), b.y - uy * (beamLen * 0.72));
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Stepped S2 pixel tracer trail
       for (let i = tailSteps; i >= 1; i--) {
@@ -2335,13 +2486,13 @@ export function createRenderer(canvas) {
       // Iconic S2 pixel bullet head (ink border + base body + #fffbe1 hot core)
       const bx = Math.round(b.x);
       const by = Math.round(b.y);
-      const big = wId === 'sniper' || b.amped;
-      const out = big ? 12 : 10;
-      const mid = big ? 8 : 6;
-      const core = big ? 4 : 4;
+      const big = isSentinel || b.amped;
+      const out = isAmpedSentinel ? 14 : big ? 12 : 10;
+      const mid = isAmpedSentinel ? 10 : big ? 8 : 6;
+      const core = isAmpedSentinel ? 6 : 4;
       rect(ctx, bx - out / 2, by - out / 2, out, out, INK);
       rect(ctx, bx - mid / 2, by - mid / 2, mid, mid, baseCol);
-      rect(ctx, bx - core / 2, by - core / 2, core, core, '#fffbe1');
+      rect(ctx, bx - core / 2, by - core / 2, core, core, isAmpedSentinel ? '#ffffff' : '#fffbe1');
     }
   }
 
@@ -2575,45 +2726,80 @@ export function createRenderer(canvas) {
   function drawCrosshair(tank, mouseWorld) {
     if (!tank?.alive || !mouseWorld) return;
 
-    const w = getWeapon(getWeaponId(tank));
-    const dist = Math.hypot(mouseWorld.x - tank.x, mouseWorld.y - tank.y);
-    const spreadRad = ((w.spreadDeg ?? 3) * Math.PI) / 180;
-    const spreadGap = clamp(6 + Math.tan(spreadRad * 0.5) * dist * 0.55, 7, 32);
+    const wId = getWeaponId(tank);
+    const w = getWeapon(wId);
+    const rawDist = Math.hypot(mouseWorld.x - tank.x, mouseWorld.y - tank.y);
+    const aimDist = clamp(rawDist, 48, w.range ?? 980);
+    const recoilRad = ((tank.recoilOffsetDeg ?? 0) * Math.PI) / 180;
+    const realAngle = (tank.angle ?? 0) + recoilRad;
+
+    // Actual turret aim reticle position along tank.angle + recoilOffsetDeg
+    const rx = tank.x + Math.cos(realAngle) * aimDist;
+    const ry = tank.y + Math.sin(realAngle) * aimDist;
+
+    // Dynamic spread gap (Peacekeeper choke narrows; automatic weapons bloom with tank.bloomDeg)
+    let halfSpreadDeg;
+    if (wId === 'peacekeeper') {
+      const choke = clamp(tank.choke ?? 0, 0, 1);
+      const wide = w.spreadHalfDeg ?? 11.5;
+      const tight = w.chokeMinHalfDeg ?? 2.2;
+      halfSpreadDeg = wide + (tight - wide) * choke;
+    } else {
+      halfSpreadDeg = (w.baseSpreadDeg ?? w.spreadDeg ?? 1.2) + (tank.bloomDeg ?? 0);
+    }
+    const spreadRad = (halfSpreadDeg * Math.PI) / 180;
+    const spreadGap = clamp(5 + Math.tan(spreadRad) * aimDist * 0.62, 6, 44);
     const tickLen = 8;
     const invS = 1 / Math.max(0.25, view.scale);
 
+    const isSentinelAmped = wId === 'sentinel' && (tank.sentinelAmpTicks ?? 0) > 0;
+    const isPkChoking = wId === 'peacekeeper' && (tank.choke ?? 0) > 0.12;
+    const accentCol = isSentinelAmped ? '#38e8ff' : isPkChoking ? '#38e8ff' : (w.color ?? '#57ccff');
+
     ctx.save();
-    // Subtle dashed aim sightline
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    // 1. Subtle mouse target guide dot at mouseWorld (shows desired aim while turret sweeps!)
+    const mx = mouseWorld.x;
+    const my = mouseWorld.y;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
     ctx.lineWidth = 1.2 * invS;
-    ctx.setLineDash([5 * invS, 6 * invS]);
     ctx.beginPath();
-    ctx.moveTo(tank.x, tank.y);
-    ctx.lineTo(mouseWorld.x, mouseWorld.y);
+    ctx.arc(mx, my, 4.5 * invS, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.beginPath();
+    ctx.arc(mx, my, 1.4 * invS, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Actual turret aim line from tank muzzle along realAngle
+    const muzzleDist = (tank.radius ?? 19) + 12;
+    ctx.strokeStyle = isSentinelAmped ? 'rgba(56, 232, 255, 0.28)' : 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 1.3 * invS;
+    ctx.setLineDash([6 * invS, 6 * invS]);
+    ctx.beginPath();
+    ctx.moveTo(tank.x + Math.cos(tank.angle ?? 0) * muzzleDist, tank.y + Math.sin(tank.angle ?? 0) * muzzleDist);
+    ctx.lineTo(rx, ry);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const mx = mouseWorld.x;
-    const my = mouseWorld.y;
-    // Ink outline behind crosshair ticks for crisp contrast on bright deck tiles
+    // 3. Dynamic reticle at (rx, ry) reflecting live turret sweep, recoil sway & bloom
     ctx.strokeStyle = INK;
     ctx.lineWidth = 3.4 * invS;
     ctx.beginPath();
-    ctx.moveTo(mx - spreadGap - tickLen, my); ctx.lineTo(mx - spreadGap, my);
-    ctx.moveTo(mx + spreadGap, my); ctx.lineTo(mx + spreadGap + tickLen, my);
-    ctx.moveTo(mx, my - spreadGap - tickLen); ctx.lineTo(mx, my - spreadGap);
-    ctx.moveTo(mx, my + spreadGap); ctx.lineTo(mx, my + spreadGap + tickLen);
+    ctx.moveTo(rx - spreadGap - tickLen, ry); ctx.lineTo(rx - spreadGap, ry);
+    ctx.moveTo(rx + spreadGap, ry); ctx.lineTo(rx + spreadGap + tickLen, ry);
+    ctx.moveTo(rx, ry - spreadGap - tickLen); ctx.lineTo(rx, ry - spreadGap);
+    ctx.moveTo(rx, ry + spreadGap); ctx.lineTo(rx, ry + spreadGap + tickLen);
     ctx.stroke();
 
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = (isSentinelAmped || (isPkChoking && (tank.choke ?? 0) > 0.85)) ? '#c2f5ff' : '#ffffff';
     ctx.lineWidth = 1.7 * invS;
     ctx.stroke();
 
     // Crisp pixel center dot
     const dot = Math.max(2, 2.2 * invS);
-    rect(ctx, mx - dot, my - dot, dot * 2, dot * 2, w.color ?? '#57ccff');
+    rect(ctx, rx - dot, ry - dot, dot * 2, dot * 2, accentCol);
 
-    // Reload / Heal ring around cursor
+    // 4. Reload / Heal / Sentinel Amp Channel ring around active reticle
     let progress = null;
     let ringColor = '#fde047';
     if (tank.heal && tank.heal.kind) {
@@ -2621,6 +2807,12 @@ export function createRenderer(canvas) {
       progress = clamp(1 - (tank.heal.ticksLeft ?? 0) / Math.max(1, total), 0, 1);
       const isWhiteArmor = (tank.maxShield ?? 75) <= 50;
       ringColor = tank.heal.kind === 'medkit' ? '#4ade80' : (isWhiteArmor ? '#edf3ff' : '#57ccff');
+    } else if (tank.ampChannel && (typeof tank.ampChannel === 'number' ? tank.ampChannel > 0 : (tank.ampChannel.ticksLeft ?? 0) > 0)) {
+      const isObj = typeof tank.ampChannel === 'object';
+      const total = (isObj ? (tank.ampChannel.totalTicks || tank.ampChannel.maxTicks) : null) || w.ampChargeTicks || 50;
+      const left = isObj ? (tank.ampChannel.ticksLeft ?? 0) : tank.ampChannel;
+      progress = clamp(1 - left / Math.max(1, total), 0, 1);
+      ringColor = '#38e8ff';
     } else if ((tank.reloadTicks ?? 0) > 0) {
       const total = tank.reloadTotalTicks || w.reloadTicks || 34;
       progress = clamp(1 - tank.reloadTicks / Math.max(1, total), 0, 1);
@@ -2632,13 +2824,13 @@ export function createRenderer(canvas) {
       ctx.strokeStyle = 'rgba(17, 25, 33, 0.8)';
       ctx.lineWidth = 3.2 * invS;
       ctx.beginPath();
-      ctx.arc(mx, my, cr, 0, Math.PI * 2);
+      ctx.arc(rx, ry, cr, 0, Math.PI * 2);
       ctx.stroke();
 
       ctx.strokeStyle = ringColor;
       ctx.lineWidth = 2.2 * invS;
       ctx.beginPath();
-      ctx.arc(mx, my, cr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+      ctx.arc(rx, ry, cr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
       ctx.stroke();
     }
     ctx.restore();

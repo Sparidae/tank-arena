@@ -926,6 +926,60 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   color: #dce4f2;
 }
 
+.wep-mech {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 11px/1 Consolas, "Segoe UI", sans-serif;
+  color: #a8b7ce;
+  padding: 2px 2px 0;
+}
+
+.wep-mech span {
+  white-space: nowrap;
+  min-width: 78px;
+}
+
+.wep-mech-bar {
+  flex: 1;
+  height: 5px;
+  background: #1b2230;
+  border: 1px solid #2b364a;
+  border-radius: 2px;
+  transform: skewX(-18deg);
+  overflow: hidden;
+}
+
+.wep-mech-bar i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: #38e8ff;
+  transition: width 50ms linear;
+}
+
+.wep-mech[data-mech="choke"] { color: #67e8f9; }
+.wep-mech[data-mech="choke"] .wep-mech-bar i {
+  background: linear-gradient(90deg, #06b6d4, #67e8f9);
+}
+
+.wep-mech[data-mech="amp-idle"] { color: #a7b4c9; }
+.wep-mech[data-mech="amp-channel"] { color: #67e8f9; }
+.wep-mech[data-mech="amp-channel"] .wep-mech-bar i {
+  background: linear-gradient(90deg, #38bdf8, #a5f3fc);
+}
+
+.wep-mech[data-mech="amp-active"] { color: #38e8ff; }
+.wep-mech[data-mech="amp-active"] .wep-mech-bar i {
+  background: linear-gradient(90deg, #0ea5e9, #38e8ff, #e0f9ff);
+  box-shadow: 0 0 8px rgba(56, 232, 255, 0.7);
+}
+
+.wep-mech[data-mech="spin"] { color: #6ee7b7; }
+.wep-mech[data-mech="spin"] .wep-mech-bar i {
+  background: linear-gradient(90deg, #34d399, #facc15, #fb923c);
+}
+
 .heal-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

@@ -21,16 +21,16 @@ const STEER_OFFSETS = [
 
 function weaponScoreForDist(weaponId, d) {
   switch (weaponId) {
-    case 'shotgun':
-      return d < 185 ? 100 : d < 260 ? 55 : 15;
-    case 'smg':
-      return d < 280 ? 92 : d < 390 ? 60 : 25;
-    case 'ar':
-      return d >= 180 && d <= 520 ? 88 : 72;
-    case 'pistol':
-      return d >= 140 && d <= 480 ? 80 : 62;
-    case 'sniper':
-      return d > 360 ? 98 : d > 240 ? 70 : 35;
+    case 'peacekeeper':
+      return d < 200 ? 100 : d < 310 ? 64 : 18;
+    case 'r99':
+      return d < 270 ? 96 : d < 380 ? 58 : 22;
+    case 'flatline':
+      return d >= 160 && d <= 560 ? 90 : 74;
+    case 'devotion':
+      return d >= 140 && d <= 520 ? 92 : 66;
+    case 'sentinel':
+      return d > 360 ? 98 : d > 230 ? 72 : 36;
     default:
       return 60;
   }
@@ -158,8 +158,11 @@ function worldDirToRelative(selfAngle, moveAngle, speedScale = 1) {
   };
 }
 
-function turnToward(selfAngle, targetAngle) {
-  const maxStep = RULES.move.maxTurnRadPerSec * RULES.dt;
+function turnToward(selfAngle, targetAngle, firing = false) {
+  const rate = firing
+    ? (RULES.move.fireTurnRadPerSec ?? RULES.move.maxTurnRadPerSec)
+    : RULES.move.maxTurnRadPerSec;
+  const maxStep = rate * RULES.dt;
   const diff = angleDiff(selfAngle, targetAngle);
   return clamp(diff / maxStep, -1, 1);
 }
@@ -366,6 +369,8 @@ function decideArchetype(obs, mem, cfg) {
     tactical: false,
     dash: false,
     heal: null,
+    chargeWeapon: false,
+    cancelCharge: false,
   };
 
   if (!self || !self.alive) return action;
@@ -380,7 +385,7 @@ function decideArchetype(obs, mem, cfg) {
   const flags = obs.flags;
 
   const activeSlot = self.weapons[self.activeSlot];
-  const wCfg = WEAPONS[activeSlot.id] || WEAPONS.ar;
+  const wCfg = WEAPONS[activeSlot.id] || WEAPONS.flatline;
   const enemyDist = enemy
     ? dist(self.x, self.y, enemy.x, enemy.y)
     : mem.lastEnemy
@@ -426,8 +431,30 @@ function decideArchetype(obs, mem, cfg) {
     mem.retreatToHeal = false;
   }
 
-  // 3. Hero tactical & passive triggers (avoid self-interrupting active heals!)
-  if (flags.heroes && self.tactical.phase === 'ready' && !self.heal) {
+  // 2b. Sentinel Shield-Cell Amp charging when safe behind cover with spare cells (>= 3)
+  let wantCharge = false;
+  if (wCfg.id === 'sentinel' && !wantHeal && !self.phased && self.reloadTicks === 0 && self.swapTicks === 0) {
+    if (self.ampChannel) {
+      // Keep channeling unless rushed close in direct LOS
+      if (enemy && hasDirectLos && enemyDist < 240 && !enemy.phased) {
+        action.cancelCharge = true;
+      } else {
+        wantCharge = true;
+      }
+    } else if (
+      self.supplies.cell >= 3 &&
+      (self.sentinelAmpTicks || 0) < 100 &&
+      self.shield >= 50 &&
+      self.hp >= 75 &&
+      (!enemy || !hasDirectLos || enemyDist > 520)
+    ) {
+      action.chargeWeapon = true;
+      wantCharge = true;
+    }
+  }
+
+  // 3. Hero tactical & passive triggers (avoid self-interrupting active heals or Sentinel charge!)
+  if (flags.heroes && self.tactical.phase === 'ready' && !self.heal && !wantCharge) {
     const lowVitals = self.shield <= 15 || self.hp <= 60;
     const nearbyHurtAlly = allies.some((a) => a.alive && (a.shield <= 10 || a.hp <= 55) && dist(self.x, self.y, a.x, a.y) < 110);
 
@@ -483,7 +510,7 @@ function decideArchetype(obs, mem, cfg) {
     action.reload = true;
   }
 
-  // 5. Aim & Fire
+  // 5. Aim & Fire (with weapon-specific mastery: PK choke, Flatline burst, Devotion spin)
   let aimAngle = self.angle;
   const domeBlocked = enemy ? isBlockedByDome(self, enemy.x, enemy.y, obs.fields) : false;
 
@@ -492,30 +519,41 @@ function decideArchetype(obs, mem, cfg) {
     const predX = enemy.x + enemy.vx * leadT;
     const predY = enemy.y + enemy.vy * leadT;
     aimAngle = Math.atan2(predY - self.y, predX - self.x);
-    action.turn = turnToward(self.angle, aimAngle);
 
     const aimErr = Math.abs(angleDiff(self.angle, aimAngle));
-    const maxFireErr = wCfg.id === 'shotgun' ? 0.24 : wCfg.id === 'sniper' ? 0.08 : 0.14;
+    const maxFireErr = wCfg.id === 'peacekeeper' ? 0.22 : wCfg.id === 'sentinel' ? 0.07 : 0.14;
+
+    // Peacekeeper: wait briefly for choke at mid-range (210-390px) for tight pellet cluster
+    const pkWaitChoke = wCfg.id === 'peacekeeper' && enemyDist > 210 && enemyDist < 390 && (self.choke || 0) < 0.48;
+    // Flatline: brief burst reset if bloom is high at long range (> 500px)
+    const flatlineReset = wCfg.id === 'flatline' && enemyDist > 500 && (self.bloomDeg || 0) > 3.1;
+    // Devotion: once spinning up, hold fire smoothly even at wider aim tolerance
+    const devoErr = wCfg.id === 'devotion' && (self.spin || 0) > 0.25 ? 0.19 : maxFireErr;
+
     if (
       !wantHeal &&
+      !wantCharge &&
       !self.phased &&
       !enemy.phased &&
       hasDirectLos &&
       !domeBlocked &&
-      aimErr <= maxFireErr &&
+      !pkWaitChoke &&
+      !flatlineReset &&
+      aimErr <= devoErr &&
       enemyDist <= wCfg.range * 1.02
     ) {
       action.fire = true;
     }
+    action.turn = turnToward(self.angle, aimAngle, action.fire);
   } else if (mem.lastEnemy) {
     aimAngle = Math.atan2(mem.lastEnemy.y - self.y, mem.lastEnemy.x - self.x);
-    action.turn = turnToward(self.angle, aimAngle);
+    action.turn = turnToward(self.angle, aimAngle, false);
   } else {
     const patrol = pickPatrolWaypoint(self, obs, mem);
     const patrolAng = Math.atan2(patrol.y - self.y, patrol.x - self.x);
     const sweep = Math.sin(obs.tick * 0.055 + (self.index ?? 0)) * 0.55;
     aimAngle = wrapAngle(patrolAng + sweep);
-    action.turn = turnToward(self.angle, aimAngle);
+    action.turn = turnToward(self.angle, aimAngle, false);
   }
 
   // 6. Movement target selection
@@ -570,7 +608,9 @@ function decideArchetype(obs, mem, cfg) {
     } else if (enemyDist > cfg.idealDist + 65) {
       const approach = wrapAngle(toEnemy + mem.strafeDir * 0.22);
       moveTargetAngle = steerAroundObstacles(self, obs.map, approach, allies, mem);
-      if (enemyDist > cfg.idealDist + 130 && !action.fire) {
+      // Peacekeeper avoids sprinting at mid-close range so choke charges smoothly
+      const holdForChoke = wCfg.id === 'peacekeeper' && enemyDist < 380 && hasDirectLos;
+      if (enemyDist > cfg.idealDist + 130 && !action.fire && !holdForChoke) {
         wantSprint = true;
       }
     } else if (enemyDist < cfg.idealDist - 75) {
@@ -649,6 +689,10 @@ function decideArchetype(obs, mem, cfg) {
 
   if (wantHeal) {
     action.heal = wantHeal;
+    action.fire = false;
+  }
+
+  if (wantCharge) {
     action.fire = false;
   }
 

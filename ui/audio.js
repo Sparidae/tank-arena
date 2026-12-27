@@ -1,7 +1,8 @@
-// Apex Tanks S3 v0.5 Audio Engine
+// Apex Tanks S3 v0.6 Audio Engine
 // Plays real .wav SFX assets from ./assets/sfx/<name>.wav via Web Audio API
 // with real-time master volume control, DynamicsCompressorNode mastering,
-// natural pitch jitter, 3v3 rate-limiting, and procedural Web Audio fallback.
+// Devotion spin-up pitch ramp, Sentinel amp crack/ready cues, natural pitch jitter,
+// 3v3 rate-limiting, and procedural Web Audio fallback.
 
 const SFX_NAMES = [
   'ar',
@@ -9,6 +10,9 @@ const SFX_NAMES = [
   'shotgun',
   'sniper',
   'pistol',
+  'lmg',
+  'sentinel-amp',
+  'amp-ready',
   'shield-crack',
   'hit-shield',
   'hit-flesh',
@@ -28,11 +32,18 @@ const SFX_NAMES = [
 const SFX_BASE_URL = './assets/sfx/';
 
 const WEAPON_SFX = {
+  flatline: 'ar',
+  r99: 'smg',
+  peacekeeper: 'shotgun',
+  sentinel: 'sniper',
+  devotion: 'lmg',
+  // Legacy aliases
   ar: 'ar',
   smg: 'smg',
   shotgun: 'shotgun',
   sniper: 'sniper',
   pistol: 'pistol',
+  lmg: 'lmg',
 };
 
 const HERO_TACTICAL_SFX = {
@@ -50,6 +61,9 @@ const SFX_GAIN = {
   shotgun: 0.84,
   sniper: 0.90,
   pistol: 0.72,
+  lmg: 0.62,
+  'sentinel-amp': 0.96,
+  'amp-ready': 0.82,
   'shield-crack': 0.98,
   'hit-shield': 0.56,
   'hit-flesh': 0.58,
@@ -251,16 +265,27 @@ export function createAudio() {
     osc.stop(t0 + dur + 0.01);
   }
 
-  function playFallback(ac, name, gScale = 1.0) {
+  function playFallback(ac, name, gScale = 1.0, rate = 1.0) {
     if (name === 'smg') {
       fallbackNoise(ac, { dur: 0.04, filterType: 'highpass', freq: 1900, gain: 0.15 * gScale });
       fallbackTone(ac, { type: 'triangle', freq: 340, freqEnd: 130, dur: 0.036, gain: 0.14 * gScale });
+    } else if (name === 'lmg') {
+      fallbackTone(ac, { type: 'sawtooth', freq: 240 * rate, freqEnd: 90 * rate, dur: 0.065, gain: 0.18 * gScale });
+      fallbackNoise(ac, { dur: 0.055, filterType: 'bandpass', freq: 1650 * rate, freqEnd: 720 * rate, gain: 0.17 * gScale });
     } else if (name === 'shotgun') {
       fallbackTone(ac, { type: 'sine', freq: 135, freqEnd: 36, dur: 0.18, gain: 0.34 * gScale });
       fallbackNoise(ac, { dur: 0.15, filterType: 'lowpass', freq: 1900, freqEnd: 320, gain: 0.28 * gScale });
+    } else if (name === 'sentinel-amp') {
+      fallbackTone(ac, { type: 'sawtooth', freq: 290, freqEnd: 38, dur: 0.28, gain: 0.32 * gScale });
+      fallbackTone(ac, { type: 'square', freq: 2200, freqEnd: 720, dur: 0.14, gain: 0.18 * gScale });
+      fallbackNoise(ac, { dur: 0.20, filterType: 'highpass', freq: 2400, gain: 0.28 * gScale });
     } else if (name === 'sniper') {
       fallbackTone(ac, { type: 'sawtooth', freq: 240, freqEnd: 42, dur: 0.22, gain: 0.28 * gScale });
       fallbackNoise(ac, { dur: 0.16, filterType: 'highpass', freq: 2200, gain: 0.26 * gScale });
+    } else if (name === 'amp-ready') {
+      fallbackTone(ac, { type: 'sawtooth', freq: 340, freqEnd: 880, dur: 0.09, gain: 0.14 });
+      fallbackTone(ac, { type: 'sine', freq: 659.25, dur: 0.20, gain: 0.16, delay: 0.08 });
+      fallbackTone(ac, { type: 'sine', freq: 1318.5, dur: 0.28, gain: 0.18, delay: 0.13 });
     } else if (name === 'pistol') {
       fallbackTone(ac, { type: 'triangle', freq: 580, freqEnd: 145, dur: 0.085, gain: 0.24 * gScale });
       fallbackNoise(ac, { dur: 0.06, filterType: 'bandpass', freq: 2000, freqEnd: 850, q: 1.6, gain: 0.20 * gScale });
@@ -315,28 +340,49 @@ export function createAudio() {
 
   function trigger(ac, name, opts = {}) {
     if (!playSample(ac, name, opts)) {
-      playFallback(ac, name, opts.gain ?? 1.0);
+      playFallback(ac, name, opts.gain ?? 1.0, opts.rate ?? 1.0);
     }
   }
 
   // ---- Event-level handlers with smart rate-limiting ----
 
-  function playShot(ac, weapon, ownerKey, isSquad) {
+  function playShot(ac, ev, isSquad) {
     // Global shot rate limiter prevents harsh stacking during 3v3 multi-tank firefights
-    if (!canPlay('shot_global', isSquad ? 0.038 : 0.022, ac)) return;
-    const sampleName = WEAPON_SFX[weapon] ?? 'ar';
-    const key = `shot_${sampleName}_${ownerKey ?? 0}`;
+    if (!canPlay('shot_global', isSquad ? 0.034 : 0.020, ac)) return;
+    const weapon = ev.weaponId ?? ev.weapon ?? 'flatline';
+    const ownerKey = ev.ownerIndex ?? ev.tankIndex ?? ev.side ?? 0;
+
+    let sampleName = WEAPON_SFX[weapon] ?? 'ar';
+    if ((weapon === 'sentinel' || weapon === 'sniper') && ev.amped) {
+      sampleName = 'sentinel-amp';
+    }
+
+    const key = `shot_${sampleName}_${ownerKey}`;
     const minGap =
       sampleName === 'smg'
-        ? isSquad ? 0.075 : 0.052
-        : sampleName === 'ar'
-          ? isSquad ? 0.075 : 0.06
-          : 0.048;
+        ? isSquad ? 0.072 : 0.045
+        : sampleName === 'lmg'
+          ? isSquad ? 0.072 : 0.048
+          : sampleName === 'ar'
+            ? isSquad ? 0.075 : 0.06
+            : 0.048;
     if (!canPlay(key, minGap, ac)) return;
 
     const gScale = isSquad ? 0.78 : 1.0;
-    // Slight ±3% natural pitch jitter on gunfire for organic realism
-    trigger(ac, sampleName, { gain: gScale, jitter: 0.03 });
+    // Devotion playbackRate ramps smoothly with spin (0.82 -> 1.28)
+    let rate = 1.0;
+    let jitter = 0.03;
+    if (sampleName === 'lmg') {
+      const spin = Math.max(0, Math.min(1, Number(ev.spin) || 0));
+      rate = 0.82 + 0.46 * spin;
+      jitter = 0.025;
+    }
+    trigger(ac, sampleName, { gain: gScale, jitter, rate });
+  }
+
+  function playAmpReady(ac) {
+    if (!canPlay('ampReady', 0.15, ac)) return;
+    trigger(ac, 'amp-ready', { gain: 1.0 });
   }
 
   function playHit(ac, ev) {
@@ -431,12 +477,21 @@ export function createAudio() {
 
     const isSquad = (state?.tanks?.length ?? 0) > 2;
 
-    // Prioritize high-signal combat events (crack, kill, healDone) before rapid gunfire in 3v3
+    // Prioritize high-signal combat events (crack, kill, healDone, ampReady) before rapid gunfire in 3v3
     const high = [];
     const low = [];
     for (const ev of events) {
       const k = ev.kind ?? ev.type;
-      if (k === 'crack' || k === 'shieldCrack' || k === 'kill' || k === 'death' || k === 'healDone' || k === 'heal_done') {
+      if (
+        k === 'crack' ||
+        k === 'shieldCrack' ||
+        k === 'kill' ||
+        k === 'death' ||
+        k === 'healDone' ||
+        k === 'heal_done' ||
+        k === 'ampReady' ||
+        k === 'amp_ready'
+      ) {
         high.push(ev);
       } else {
         low.push(ev);
@@ -455,8 +510,11 @@ export function createAudio() {
 
       if (kind === 'fire' || kind === 'shot') {
         if (shotsThisTick >= maxShotsPerTick) continue;
-        playShot(ac, ev.weaponId ?? ev.weapon ?? 'ar', ev.ownerIndex ?? ev.tankIndex ?? ev.side, isSquad);
+        playShot(ac, ev, isSquad);
         shotsThisTick++;
+        budget--;
+      } else if (kind === 'ampReady' || kind === 'amp_ready') {
+        playAmpReady(ac);
         budget--;
       } else if (kind === 'crack' || kind === 'shieldCrack') {
         playCrack(ac);
