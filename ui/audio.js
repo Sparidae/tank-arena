@@ -1,14 +1,16 @@
 // Apex Tanks S3 v0.6 Audio Engine
-// Plays real .wav SFX assets from ./assets/sfx/<name>.wav via Web Audio API
-// with real-time master volume control, DynamicsCompressorNode mastering,
-// Devotion spin-up pitch ramp, Sentinel amp crack/charge/ready cues,
-// Reload & Heal channeling lifecycle management (with instant fade-stop on cancel/done/kill),
-// natural pitch jitter, 3v3 rate-limiting, and procedural Web Audio fallback.
+// Plays frame-verified, authentic Apex Legends .wav SFX assets from ./assets/sfx/<name>.wav
+// via Web Audio API with real-time master volume control, DynamicsCompressorNode mastering,
+// per-weapon reloads, exact heal & Sentinel charge channels + completion tails,
+// Peacekeeper Precision Choke hum, Devotion spin-up pitch ramp, 3v3 rate-limiting,
+// and procedural Web Audio fallback.
 
 const SFX_NAMES = [
   'ar',
   'smg',
   'shotgun',
+  'shotgun-choked',
+  'choke-charge',
   'sniper',
   'pistol',
   'lmg',
@@ -16,9 +18,16 @@ const SFX_NAMES = [
   'sentinel-charge',
   'amp-ready',
   'reload',
+  'reload-flatline',
+  'reload-r99',
+  'reload-peacekeeper',
+  'reload-devotion',
   'heal-cell',
+  'heal-cell-done',
   'heal-battery',
+  'heal-battery-done',
   'heal-medkit',
+  'heal-medkit-done',
   'heal-done',
   'shield-crack',
   'hit-shield',
@@ -52,6 +61,14 @@ const WEAPON_SFX = {
   lmg: 'lmg',
 };
 
+const WEAPON_RELOAD_SFX = {
+  flatline: 'reload-flatline',
+  r99: 'reload-r99',
+  peacekeeper: 'reload-peacekeeper',
+  devotion: 'reload-devotion',
+  sentinel: 'reload-flatline',
+};
+
 const HERO_TACTICAL_SFX = {
   wraith: 'phase',
   bloodhound: 'scan',
@@ -67,26 +84,41 @@ const HEAL_CHANNEL_SFX = {
   medkit: 'heal-medkit',
 };
 
+const HEAL_DONE_SFX = {
+  cell: 'heal-cell-done',
+  battery: 'heal-battery-done',
+  medkit: 'heal-medkit-done',
+};
+
 const SFX_GAIN = {
   ar: 0.62,
   smg: 0.50,
   shotgun: 0.84,
+  'shotgun-choked': 0.86,
+  'choke-charge': 0.42,
   sniper: 0.90,
   pistol: 0.72,
   lmg: 0.62,
   'sentinel-amp': 0.96,
-  'sentinel-charge': 0.56,
-  'amp-ready': 0.82,
-  reload: 0.64,
-  'heal-cell': 0.52,
-  'heal-battery': 0.54,
-  'heal-medkit': 0.54,
-  'heal-done': 0.76,
+  'sentinel-charge': 0.64,
+  'amp-ready': 0.86,
+  reload: 0.72,
+  'reload-flatline': 0.72,
+  'reload-r99': 0.72,
+  'reload-peacekeeper': 0.76,
+  'reload-devotion': 0.74,
+  'heal-cell': 0.62,
+  'heal-cell-done': 0.82,
+  'heal-battery': 0.64,
+  'heal-battery-done': 0.82,
+  'heal-medkit': 0.66,
+  'heal-medkit-done': 0.82,
+  'heal-done': 0.80,
   'shield-crack': 0.98,
-  'hit-shield': 0.56,
+  'hit-shield': 0.58,
   'hit-flesh': 0.58,
-  kill: 0.92,
-  slide: 0.54,
+  kill: 0.94,
+  slide: 0.48,
   jump: 0.44,
   dash: 0.70,
   phase: 0.74,
@@ -108,6 +140,7 @@ export function createAudio() {
   let volume = DEFAULT_VOLUME;
   let lastTick = -1;
   let preloadStarted = false;
+  let lastFocusChoke = 0;
 
   // Decoded AudioBuffer cache keyed by SFX name
   const buffers = new Map();
@@ -355,9 +388,11 @@ export function createAudio() {
     } else if (name === 'lmg') {
       fallbackTone(ac, { type: 'sawtooth', freq: 240 * rate, freqEnd: 90 * rate, dur: 0.065, gain: 0.18 * gScale });
       fallbackNoise(ac, { dur: 0.055, filterType: 'bandpass', freq: 1650 * rate, freqEnd: 720 * rate, gain: 0.17 * gScale });
-    } else if (name === 'shotgun') {
+    } else if (name === 'shotgun' || name === 'shotgun-choked') {
       fallbackTone(ac, { type: 'sine', freq: 135, freqEnd: 36, dur: 0.18, gain: 0.34 * gScale });
       fallbackNoise(ac, { dur: 0.15, filterType: 'lowpass', freq: 1900, freqEnd: 320, gain: 0.28 * gScale });
+    } else if (name === 'choke-charge') {
+      fallbackTone(ac, { type: 'sine', freq: 320, freqEnd: 780, dur: 1.0, gain: 0.06 * gScale, attack: 0.06, trackKey });
     } else if (name === 'sentinel-amp') {
       fallbackTone(ac, { type: 'sawtooth', freq: 290, freqEnd: 38, dur: 0.28, gain: 0.32 * gScale });
       fallbackTone(ac, { type: 'square', freq: 2200, freqEnd: 720, dur: 0.14, gain: 0.18 * gScale });
@@ -371,7 +406,7 @@ export function createAudio() {
       fallbackTone(ac, { type: 'sawtooth', freq: 340, freqEnd: 880, dur: 0.09, gain: 0.14 });
       fallbackTone(ac, { type: 'sine', freq: 659.25, dur: 0.20, gain: 0.16, delay: 0.08 });
       fallbackTone(ac, { type: 'sine', freq: 1318.5, dur: 0.28, gain: 0.18, delay: 0.13 });
-    } else if (name === 'reload') {
+    } else if (name.startsWith('reload')) {
       fallbackTone(ac, { type: 'triangle', freq: 1400, freqEnd: 900, dur: 0.04, gain: 0.12 * gScale, delay: 0 });
       fallbackTone(ac, { type: 'triangle', freq: 360, freqEnd: 180, dur: 0.05, gain: 0.14 * gScale, delay: 0.18 });
       fallbackTone(ac, { type: 'sine', freq: 1900, freqEnd: 1300, dur: 0.045, gain: 0.13 * gScale, delay: 0.34, trackKey });
@@ -380,6 +415,10 @@ export function createAudio() {
       const f0 = name === 'heal-medkit' ? 220 : 160;
       const f1 = name === 'heal-medkit' ? 350 : 420;
       fallbackTone(ac, { type: 'sine', freq: f0, freqEnd: f1, dur, gain: 0.10 * gScale, attack: 0.08, trackKey });
+    } else if (name.endsWith('-done') || name === 'heal-done') {
+      fallbackTone(ac, { type: 'sine', freq: 587.33, dur: 0.16, gain: 0.14, delay: 0 });
+      fallbackTone(ac, { type: 'sine', freq: 880, dur: 0.20, gain: 0.15, delay: 0.05 });
+      fallbackTone(ac, { type: 'sine', freq: 1174.66, dur: 0.25, gain: 0.15, delay: 0.10 });
     } else if (name === 'pistol') {
       fallbackTone(ac, { type: 'triangle', freq: 580, freqEnd: 145, dur: 0.085, gain: 0.24 * gScale });
       fallbackNoise(ac, { dur: 0.06, filterType: 'bandpass', freq: 2000, freqEnd: 850, q: 1.6, gain: 0.20 * gScale });
@@ -399,12 +438,8 @@ export function createAudio() {
       fallbackTone(ac, { type: 'sine', freq: 140, freqEnd: 42, dur: 0.28, gain: 0.28 });
       fallbackTone(ac, { type: 'sine', freq: 784, dur: 0.20, gain: 0.14, delay: 0.03 });
       fallbackTone(ac, { type: 'sine', freq: 1046.5, dur: 0.26, gain: 0.15, delay: 0.08 });
-    } else if (name === 'heal-done') {
-      fallbackTone(ac, { type: 'sine', freq: 587.33, dur: 0.16, gain: 0.14, delay: 0 });
-      fallbackTone(ac, { type: 'sine', freq: 880, dur: 0.20, gain: 0.15, delay: 0.05 });
-      fallbackTone(ac, { type: 'sine', freq: 1174.66, dur: 0.25, gain: 0.15, delay: 0.10 });
     } else if (name === 'slide') {
-      fallbackNoise(ac, { dur: 0.18, filterType: 'bandpass', freq: 1100, freqEnd: 300, q: 1.5, gain: 0.15 });
+      fallbackNoise(ac, { dur: 0.18, filterType: 'bandpass', freq: 1100, freqEnd: 300, q: 1.5, gain: 0.12 });
     } else if (name === 'jump') {
       fallbackTone(ac, { type: 'sine', freq: 150, freqEnd: 320, dur: 0.065, gain: 0.12 });
       fallbackNoise(ac, { dur: 0.08, filterType: 'bandpass', freq: 900, freqEnd: 1800, gain: 0.10 });
@@ -434,13 +469,45 @@ export function createAudio() {
 
   function trigger(ac, name, opts = {}) {
     if (!playSample(ac, name, opts)) {
+      if (opts.fallbackName && playSample(ac, opts.fallbackName, opts)) return;
       playFallback(ac, name, opts.gain ?? 1.0, opts.rate ?? 1.0, opts.trackKey ?? null);
     }
   }
 
+  // ---- Peacekeeper Precision Choke state tracker ----
+
+  function updateChokeHum(ac, state) {
+    const tanks = state?.tanks;
+    if (!tanks || tanks.length === 0) {
+      stopChannel('choke_focus', ac);
+      lastFocusChoke = 0;
+      return;
+    }
+    const focusIdx = state?.humanIndex != null ? state.humanIndex : (tanks.length <= 2 ? 0 : null);
+    const focusTank = focusIdx != null ? tanks[focusIdx] : null;
+    if (!focusTank || !focusTank.alive) {
+      stopChannel('choke_focus', ac);
+      lastFocusChoke = 0;
+      return;
+    }
+
+    const wep = focusTank.weaponId ?? focusTank.weapons?.[focusTank.activeSlot];
+    const choke = Number(focusTank.choke) || 0;
+    const isCharging = wep === 'peacekeeper' && choke > 0.05 && choke < 0.99 && choke >= lastFocusChoke - 0.001;
+
+    if (isCharging) {
+      if (!activeChannels.has('choke_focus') && ac && !muted && volume > 0) {
+        trigger(ac, 'choke-charge', { gain: 1.0, trackKey: 'choke_focus' });
+      }
+    } else if (activeChannels.has('choke_focus')) {
+      stopChannel('choke_focus', ac);
+    }
+    lastFocusChoke = choke;
+  }
+
   // ---- Event-level handlers with smart rate-limiting ----
 
-  function playShot(ac, ev, isSquad) {
+  function playShot(ac, ev, isSquad, prevFocusChoke = 0) {
     // Global shot rate limiter prevents harsh stacking during 3v3 multi-tank firefights
     if (!canPlay('shot_global', isSquad ? 0.034 : 0.020, ac)) return;
     const weapon = ev.weaponId ?? ev.weapon ?? 'flatline';
@@ -449,6 +516,11 @@ export function createAudio() {
     let sampleName = WEAPON_SFX[weapon] ?? 'ar';
     if ((weapon === 'sentinel' || weapon === 'sniper') && ev.amped) {
       sampleName = 'sentinel-amp';
+    } else if (weapon === 'peacekeeper') {
+      stopChannel('choke_focus', ac);
+      if ((Number(ev.choke) || 0) > 0.5 || (!isSquad && prevFocusChoke > 0.5)) {
+        sampleName = 'shotgun-choked';
+      }
     }
 
     const key = `shot_${sampleName}_${ownerKey}`;
@@ -465,32 +537,34 @@ export function createAudio() {
     const gScale = isSquad ? 0.78 : 1.0;
     // Devotion playbackRate ramps smoothly with spin (0.82 -> 1.28)
     let rate = 1.0;
-    let jitter = 0.03;
+    let jitter = 0.02;
     if (sampleName === 'lmg') {
       const spin = Math.max(0, Math.min(1, Number(ev.spin) || 0));
       rate = 0.82 + 0.46 * spin;
-      jitter = 0.025;
+      jitter = 0.02;
     }
-    trigger(ac, sampleName, { gain: gScale, jitter, rate });
+    trigger(ac, sampleName, { gain: gScale, jitter, rate, fallbackName: sampleName === 'shotgun-choked' ? 'shotgun' : null });
   }
 
   function playReloadStart(ac, ev, isSquad) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
     if (!canPlay(`reload_${tankIdx}`, 0.18, ac)) return;
-    const gain = isSquad && tankIdx !== 0 ? 0.42 : 1.0;
-    trigger(ac, 'reload', { gain, jitter: 0.02, trackKey: `reload_${tankIdx}` });
+    const weapon = ev.weaponId ?? ev.weapon ?? 'flatline';
+    const sampleName = WEAPON_RELOAD_SFX[weapon] ?? 'reload';
+    const gain = isSquad && tankIdx !== 0 ? 0.38 : 1.0;
+    trigger(ac, sampleName, { gain, trackKey: `reload_${tankIdx}`, fallbackName: 'reload' });
   }
 
   function playHealStart(ac, ev, isSquad) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
     const sampleName = HEAL_CHANNEL_SFX[ev.healKind ?? ev.item] ?? 'heal-cell';
-    const gain = isSquad && tankIdx !== 0 ? 0.42 : 1.0;
+    const gain = isSquad && tankIdx !== 0 ? 0.40 : 1.0;
     trigger(ac, sampleName, { gain, trackKey: `heal_${tankIdx}` });
   }
 
   function playAmpStart(ac, ev, isSquad) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
-    const gain = isSquad && tankIdx !== 0 ? 0.45 : 1.0;
+    const gain = isSquad && tankIdx !== 0 ? 0.42 : 1.0;
     trigger(ac, 'sentinel-charge', { gain, trackKey: `amp_${tankIdx}` });
   }
 
@@ -505,13 +579,13 @@ export function createAudio() {
     if (!canPlay('hit', 0.04, ac)) return;
     const isShield = (ev.shieldDamage ?? ev.shieldDmg ?? 0) > 0 || !!ev.hitShield;
     const sampleName = isShield ? 'hit-shield' : 'hit-flesh';
-    const rate = ev.amped ? 1.08 : 1.0;
-    trigger(ac, sampleName, { gain: ev.amped ? 1.08 : 1.0, jitter: 0.018, rate });
+    const rate = ev.amped ? 1.06 : 1.0;
+    trigger(ac, sampleName, { gain: ev.amped ? 1.06 : 1.0, jitter: 0.015, rate });
   }
 
   function playCrack(ac) {
     if (!canPlay('crack', 0.12, ac)) return;
-    trigger(ac, 'shield-crack', { gain: 1.0, jitter: 0.015 });
+    trigger(ac, 'shield-crack', { gain: 1.0, jitter: 0.01 });
   }
 
   function playHealDone(ac, ev) {
@@ -519,18 +593,18 @@ export function createAudio() {
     if (tankIdx != null) stopChannel(`heal_${tankIdx}`, ac);
     if (!canPlay('healDone', 0.15, ac)) return;
     const kind = ev.healKind ?? ev.item;
-    const rate = kind === 'medkit' || kind === 'hp' ? 0.94 : 1.0;
-    trigger(ac, 'heal-done', { gain: 1.0, rate });
+    const sampleName = HEAL_DONE_SFX[kind] ?? 'heal-done';
+    trigger(ac, sampleName, { gain: 1.0, fallbackName: 'heal-done' });
   }
 
   function playSlide(ac) {
-    if (!canPlay('slide', 0.16, ac)) return;
-    trigger(ac, 'slide', { gain: 1.0, jitter: 0.025 });
+    if (!canPlay('slide', 0.18, ac)) return;
+    trigger(ac, 'slide', { gain: 1.0, jitter: 0.02 });
   }
 
   function playJump(ac) {
     if (!canPlay('jump', 0.14, ac)) return;
-    trigger(ac, 'jump', { gain: 1.0, jitter: 0.025 });
+    trigger(ac, 'jump', { gain: 1.0, jitter: 0.02 });
   }
 
   function playDash(ac) {
@@ -561,6 +635,7 @@ export function createAudio() {
 
   function setMuted(val) {
     muted = !!val;
+    if (muted) stopChannel('choke_focus');
     applyMasterGain();
   }
 
@@ -575,6 +650,7 @@ export function createAudio() {
     if (volume > 0 && muted) {
       muted = false;
     }
+    if (volume <= 0) stopChannel('choke_focus');
     applyMasterGain();
   }
 
@@ -587,16 +663,17 @@ export function createAudio() {
     if (tick != null) {
       if (tick < lastTick) {
         lastTick = -1;
+        lastFocusChoke = 0;
         stopAllChannels();
       }
       if (tick === lastTick) return;
       lastTick = tick;
     }
 
-    if (!events || events.length === 0) return;
+    const list = events || [];
 
     // Always process channel-stop lifecycle events even if muted/0-vol so stale channels never linger
-    for (const ev of events) {
+    for (const ev of list) {
       const k = ev.kind ?? ev.type;
       const idx = ev.tankIndex ?? ev.ownerIndex;
       if (k === 'healCancel' || k === 'heal_cancel') {
@@ -615,17 +692,27 @@ export function createAudio() {
       }
     }
 
-    if (muted || volume <= 0) return;
+    if (muted || volume <= 0) {
+      stopChannel('choke_focus');
+      return;
+    }
 
     const ac = ensureContext();
     if (!ac) return;
+
+    // Snapshot previous choke before updating so choked Peacekeeper shots pick shotgun-choked.wav
+    const prevFocusChoke = lastFocusChoke;
+    // Update continuous Peacekeeper Precision Choke hum for controlled tank
+    updateChokeHum(ac, state);
+
+    if (list.length === 0) return;
 
     const isSquad = (state?.tanks?.length ?? 0) > 2;
 
     // Prioritize high-signal combat & lifecycle events before rapid gunfire in 3v3
     const high = [];
     const low = [];
-    for (const ev of events) {
+    for (const ev of list) {
       const k = ev.kind ?? ev.type;
       if (
         k === 'crack' ||
@@ -645,7 +732,7 @@ export function createAudio() {
         low.push(ev);
       }
     }
-    const ordered = high.length > 0 ? high.concat(low) : events;
+    const ordered = high.length > 0 ? high.concat(low) : list;
 
     // Hard per-call voice budget to prevent distortion on hectic 3v3 ticks
     let budget = isSquad ? 6 : 7;
@@ -658,7 +745,7 @@ export function createAudio() {
 
       if (kind === 'fire' || kind === 'shot') {
         if (shotsThisTick >= maxShotsPerTick) continue;
-        playShot(ac, ev, isSquad);
+        playShot(ac, ev, isSquad, prevFocusChoke);
         shotsThisTick++;
         budget--;
       } else if (kind === 'reloadStart' || kind === 'reload_start') {
