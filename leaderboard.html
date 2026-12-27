@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="arena-mode" content="static">
+  <title>S2 1v1 排行榜 · Tank Arena</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 22'%3E%3Cpath fill='%23ffcf45' d='M0 10h3V7h4V3h3V1h7v2h2v2h9v4h-9v1h3v2h3v6h-2v2H3v-2H1v-5H0z'/%3E%3Cpath fill='%23101319' d='M4 14h18v3H4zM11 5h4v2h-4z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body class="leaguePage">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+  </svg>
+  <header>
+    <nav>
+      <a class="homeLogo" href="./index.html" aria-label="Tank Arena 竞技场">
+        <svg class="brand" viewBox="0 0 154 21" role="img" aria-label="Tank Arena">
+          <g fill="#ffcf45">
+            <path d="M0 10h3V7h4V3h3V1h7v2h2v2h9v4h-9v1h3v2h3v6h-2v2H3v-2H1v-5H0z"/>
+            <path fill="#101319" d="M4 14h18v3H4zM11 5h4v2h-4z"/>
+            <path d="M7 14h2v3H7zm5 0h2v3h-2zm5 0h2v3h-2z"/>
+          </g>
+          <g transform="translate(37 3) skewX(-8)" fill="currentColor" fill-rule="evenodd">
+            <path d="M0 0h12v4H8v12H4V4H0zM14 16V3h2V0h8v3h2v13h-4v-5h-4v5zm4-12v4h4V4zM29 16V0h4v3h2v3h2V0h4v16h-4v-4h-2V9h-2v7zM44 0h4v6h2V3h2V0h5v4h-2v3h-2v2h2v3h2v4h-5v-3h-2v-3h-2v6h-4z"/>
+            <path fill="#ffcf45" transform="translate(63 0) scale(.79 1)" d="M0 16V3h2V0h8v3h2v13H8v-5H4v5zM4 4v4h4V4zM15 16V0h10v2h2v7h-2v2h2v5h-4v-4h-2v-2h-2v6zM19 4v3h4V4zM30 0h11v4h-7v2h6v4h-6v2h7v4H30zM44 16V0h4v3h2v3h2V0h4v16h-4v-4h-2V9h-2v7zM59 16V3h2V0h8v3h2v13h-4v-5h-4v5zm4-12v4h4V4z"/>
+          </g>
+        </svg>
+      </a>
+      <a id="backToArena" href="./index.html"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>竞技场</a>
+    </nav>
+  </header>
+  <main id="leagueHost"></main>
+  <script type="module" src="./leaderboard.js"></script>
+</body>
+</html>

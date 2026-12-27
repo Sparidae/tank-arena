@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="arena-mode" content="static">
+  <title>Tank Arena · S2 坦克对战模拟器</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 22'%3E%3Cpath fill='%23ffcf45' d='M0 10h3V7h4V3h3V1h7v2h2v2h9v4h-9v1h3v2h3v6h-2v2H3v-2H1v-5H0z'/%3E%3Cpath fill='%23101319' d='M4 14h18v3H4zM11 5h4v2h-4z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9zM16 10l5 5m-5 0 5-5"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+    <symbol id="tag" viewBox="0 0 24 24"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="map" viewBox="0 0 24 24"><path d="m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2zm6-2v15m6-12v15"/></symbol>
+    <symbol id="shuffleIcon" viewBox="0 0 24 24"><path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3-1 5-4m4-6c1-1.5 2-2 4-2h3m-3-3 3 3-3 3"/></symbol>
+    <symbol id="crown" viewBox="0 0 24 24"><path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4zM5 21h14"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 2v20l16-10z"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="5" stroke-linecap="butt" d="M7 3v18M17 3v18"/></symbol>
+    <symbol id="reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></symbol>
+  </svg>
+  <header>
+    <nav>
+      <h1 aria-label="Tank Arena 坦克对战模拟器">
+        <svg class="brand" viewBox="0 0 154 21" role="img" aria-label="Tank Arena">
+          <g fill="#ffcf45">
+            <path d="M0 10h3V7h4V3h3V1h7v2h2v2h9v4h-9v1h3v2h3v6h-2v2H3v-2H1v-5H0z"/>
+            <path fill="#101319" d="M4 14h18v3H4zM11 5h4v2h-4z"/>
+            <path d="M7 14h2v3H7zm5 0h2v3h-2zm5 0h2v3h-2z"/>
+          </g>
+          <g transform="translate(37 3) skewX(-8)" fill="currentColor" fill-rule="evenodd">
+            <path d="M0 0h12v4H8v12H4V4H0zM14 16V3h2V0h8v3h2v13h-4v-5h-4v5zm4-12v4h4V4zM29 16V0h4v3h2v3h2V0h4v16h-4v-4h-2V9h-2v7zM44 0h4v6h2V3h2V0h5v4h-2v3h-2v2h2v3h2v4h-5v-3h-2v-3h-2v6h-4z"/>
+            <path fill="#ffcf45" transform="translate(63 0) scale(.79 1)" d="M0 16V3h2V0h8v3h2v13H8v-5H4v5zM4 4v4h4V4zM15 16V0h10v2h2v7h-2v2h2v5h-4v-4h-2v-2h-2v6zM19 4v3h4V4zM30 0h11v4h-7v2h6v4h-6v2h7v4H30zM44 16V0h4v3h2v3h2V0h4v16h-4v-4h-2V9h-2v7zM59 16V3h2V0h8v3h2v13h-4v-5h-4v5zm4-12v4h4V4z"/>
+          </g>
+        </svg>
+      </h1>
+      <div class="modes" role="group" aria-label="对战模式">
+        <button id="mode1v1" type="button" aria-pressed="true">1v1</button>
+        <button id="modeBrawl" type="button" aria-pressed="false">大乱斗</button>
+      </div>
+      <button id="toggleNames" type="button" class="icon" aria-pressed="false" title="显示坦克名称" aria-label="显示坦克名称"><svg><use href="#tag"/></svg></button>
+      <button id="volume" class="icon" title="静音" aria-label="静音"><svg><use href="#sound"/></svg></button>
+      <button id="full" class="icon" title="全屏" aria-label="全屏"><svg><use href="#expand"/></svg></button>
+    </nav>
+  </header>
+  <div class="workspace">
+    <main id="arenaMain">
+      <section class="scoreboard" aria-label="计分板">
+        <div class="team">
+          <canvas width="32" height="20" aria-hidden="true"></canvas>
+          <div>
+            <label class="picker"><strong></strong><svg><use href="#down"/></svg><select aria-label="蓝方选手"></select></label>
+            <div class="ammo"></div>
+          </div>
+        </div>
+        <div class="score">
+          <canvas width="7" height="9" aria-label="蓝方 0 分"></canvas>
+          <div class="clock"><b id="time">01:00</b><span id="round">第 1 回合</span></div>
+          <canvas width="7" height="9" aria-label="红方 0 分"></canvas>
+        </div>
+        <div class="team red">
+          <canvas width="32" height="20" aria-hidden="true"></canvas>
+          <div>
+            <label class="picker"><strong></strong><svg><use href="#down"/></svg><select aria-label="红方选手"></select></label>
+            <div class="ammo"></div>
+          </div>
+        </div>
+      </section>
+      <section class="brawlBar" id="brawlBar" hidden aria-label="大乱斗阵容">
+        <div class="brawlMeta">
+          <div class="brawlTools">
+            <div class="brawlCount" role="group" aria-label="参战人数">
+              <button type="button" data-count="3" aria-pressed="false">3人</button>
+              <button type="button" data-count="4" aria-pressed="true">4人</button>
+            </div>
+            <button id="brawlRoll" type="button"><svg><use href="#shuffleIcon"/></svg><span>随机抽取</span></button>
+            <button id="brawlTop4" type="button" title="抽取排行榜前四对决"><svg><use href="#crown"/></svg><span>榜前四</span></button>
+          </div>
+          <div class="brawlClock"><b id="brawlTime">02:00</b><span id="brawlRound">第 1 回合</span></div>
+        </div>
+        <div class="brawlGrid" id="brawlGrid">
+          <div class="brawlCard" data-side="0">
+            <canvas width="32" height="20" aria-hidden="true"></canvas>
+            <div class="brawlInfo">
+              <label class="picker"><strong></strong><svg><use href="#down"/></svg><select aria-label="蓝方选手"></select></label>
+              <div class="brawlAmmo"></div>
+            </div>
+            <b class="brawlWins" aria-label="蓝方 0 胜">0</b>
+          </div>
+          <div class="brawlCard" data-side="1">
+            <canvas width="32" height="20" aria-hidden="true"></canvas>
+            <div class="brawlInfo">
+              <label class="picker"><strong></strong><svg><use href="#down"/></svg><select aria-label="红方选手"></select></label>
+              <div class="brawlAmmo"></div>
+            </div>
+            <b class="brawlWins" aria-label="红方 0 胜">0</b>
+          </div>
+          <div class="brawlCard" data-side="2">
+            <canvas width="32" height="20" aria-hidden="true"></canvas>
+            <div class="brawlInfo">
+              <label class="picker"><strong></strong><svg><use href="#down"/></svg><select aria-label="紫方选手"></select></label>
+              <div class="brawlAmmo"></div>
+            </div>
+            <b class="brawlWins" aria-label="紫方 0 胜">0</b>
+          </div>
+          <div class="brawlCard" data-side="3">
+            <canvas width="32" height="20" aria-hidden="true"></canvas>
+            <div class="brawlInfo">
+              <label class="picker"><strong></strong><svg><use href="#down"/></svg><select aria-label="金方选手"></select></label>
+              <div class="brawlAmmo"></div>
+            </div>
+            <b class="brawlWins" aria-label="金方 0 胜">0</b>
+          </div>
+        </div>
+      </section>
+      <section class="field" aria-label="坦克对战">
+        <canvas id="arena" width="2208" height="1248"></canvas>
+        <div id="notice" hidden role="status"></div>
+      </section>
+      <section class="controls" aria-label="对战控制">
+        <div class="maps">
+          <label class="picker location">
+            <svg><use href="#map"/></svg><span></span><svg><use href="#down"/></svg>
+            <select id="level" aria-label="地图"></select>
+          </label>
+          <select id="complexity" aria-label="复杂度" title="复杂度">
+            <option value="easy">简单</option>
+            <option value="standard" selected>标准</option>
+            <option value="complex">复杂</option>
+          </select>
+          <button id="shuffle" class="icon" aria-label="随机换图" title="随机换图"><svg><use href="#shuffleIcon"/></svg></button>
+        </div>
+        <div class="transport">
+          <button id="top2Match" type="button" title="抽取排行榜前二对决"><svg><use href="#crown"/></svg><span>榜前二</span></button>
+          <button class="primary" id="start"><svg><use href="#play"/></svg><span>开始对战</span></button>
+          <button id="restart" class="icon" title="重置比赛" aria-label="重置比赛"><svg><use href="#reset"/></svg></button>
+        </div>
+        <div class="rates" aria-label="倍速">
+          <button aria-pressed="true">1×</button><button aria-pressed="false">2×</button><button aria-pressed="false">4×</button>
+        </div>
+      </section>
+      <p id="ruling" role="status" hidden></p>
+    </main>
+    <aside id="leagueHost" aria-label="排行榜"></aside>
+  </div>
+  <script type="module" src="./game.js"></script>
+</body>
+</html>

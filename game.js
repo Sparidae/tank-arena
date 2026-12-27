@@ -1,0 +1,616 @@
+import { rules, maps, sizes, createRound, observe, step } from './engine.js'
+import { terrain, portrait, draw, effects } from './art.js'
+import { api, privatePreview } from './api.js'
+import './leaderboard.js'
+
+const $ = selector => document.querySelector(selector)
+const arenaMain = $('#arenaMain')
+const scoreboard = $('.scoreboard')
+const brawlBar = $('#brawlBar')
+const brawlGrid = $('#brawlGrid')
+const teams = [...document.querySelectorAll('.team')]
+const brawlCards = [...document.querySelectorAll('.brawlCard')]
+const mode1v1 = $('#mode1v1')
+const modeBrawl = $('#modeBrawl')
+const countButtons = [...document.querySelectorAll('.brawlCount button')]
+const brawlTop4 = $('#brawlTop4')
+const top2Match = $('#top2Match')
+const toggleNames = $('#toggleNames')
+const level = $('#level')
+const complexity = $('#complexity')
+const start = $('#start')
+const notice = $('#notice')
+const ruling = $('#ruling')
+const sideNames = ['蓝方','红方','紫方','金方']
+let players = []
+const playerSeason = p => p.draft ? '草稿' : p.season
+const playerLabel = p => [p.name+' '+p.version,playerSeason(p)].filter(Boolean).join(' · ')
+const playerOption = p => new Option(playerLabel(p)+(p.completedAt ? ' · '+p.completedAt : ''),p.id)
+const playerKey = p => p.id ? p.id.replace(/^draft:/,'') : p.name+'@'+p.version
+const digits = [
+  ['0111110','1100011','1100011','1100011','1100011','1100011','1100011','1100011','0111110'],
+  ['0011000','0111000','0011000','0011000','0011000','0011000','0011000','0011000','1111110'],
+  ['0111110','1100011','0000011','0000011','0111110','1100000','1100000','1100000','1111111'],
+  ['1111110','0000011','0000011','0000011','0011110','0000011','0000011','0000011','1111110'],
+  ['1100011','1100011','1100011','1100011','1111111','0000011','0000011','0000011','0000011'],
+  ['1111111','1100000','1100000','1100000','1111110','0000011','0000011','0000011','1111110'],
+  ['0111110','1100000','1100000','1100000','1111110','1100011','1100011','1100011','0111110'],
+  ['1111111','0000011','0000011','0000110','0001100','0001100','0011000','0011000','0011000'],
+  ['0111110','1100011','1100011','1100011','0111110','1100011','1100011','1100011','0111110'],
+  ['0111110','1100011','1100011','1100011','0111111','0000011','0000011','0000011','0111110']
+]
+let mode = '1v1', savedLevel = 'random'
+let brawlTargetCount = 4, brawlActiveCount = 4, brawlInitialized = false
+let game, memory, score, running, gap, speed=1, elapsed=0
+let sound=true, showNames=false, audio
+let pair, replay, loading, topLoading = false, roundFaults = []
+let pendingMatchup = (() => {
+  const params = new URLSearchParams(location.hash.slice(1))
+  const a = params.get('blue'), b = params.get('red')
+  return a && b ? { a, b } : null
+})()
+
+const isBrawl = () => mode==='brawl'
+const activeCards = () => brawlCards.slice(0, brawlActiveCount)
+const selected = () => (isBrawl() ? activeCards() : teams).map(el=>players[el.querySelector('select').selectedIndex])
+const tankLabels = () => pair?.map(p => {
+  if (!p) return ''
+  const name = p.name.length>18 ? p.name.slice(0,18)+'…' : p.name
+  return p.version ? name+' '+p.version : name
+})
+const formatClock = seconds => {
+  const s = Math.max(0, seconds)
+  return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')
+}
+const versionNum = v => Number(String(v).replace(/^v/i,'')) || 0
+
+function shuffleList(items) {
+  const list = [...items]
+  for (let i=list.length-1; i>0; i--) {
+    const j = Math.floor(Math.random()*(i+1))
+    ;[list[i],list[j]] = [list[j],list[i]]
+  }
+  return list
+}
+
+function brawlPoolIndices() {
+  const s2 = players.reduce((acc, p, idx) => (p.season==='S2' && !p.draft && acc.push(idx), acc), [])
+  const pool = s2.length>=2 ? s2 : players.map((_, idx) => idx)
+  const latestByName = new Map()
+  for (const idx of pool) {
+    const p = players[idx], cur = latestByName.get(p.name)
+    if (cur===undefined || versionNum(p.version)>versionNum(players[cur].version)) latestByName.set(p.name, idx)
+  }
+  const flagships = shuffleList([...latestByName.values()])
+  const flagshipSet = new Set(flagships)
+  const rest = shuffleList(pool.filter(idx => !flagshipSet.has(idx)))
+  return [...flagships, ...rest]
+}
+
+function syncBrawlSlots() {
+  brawlActiveCount = players.length>=2 ? Math.min(brawlTargetCount, players.length) :
+    players.length===1 ? 2 : brawlTargetCount
+  brawlGrid.style.setProperty('--slots', brawlActiveCount)
+  brawlCards.forEach((card, i) => { card.hidden = i>=brawlActiveCount })
+  countButtons.forEach(btn => btn.setAttribute('aria-pressed', Number(btn.dataset.count)===brawlTargetCount))
+}
+
+function rollBrawlPlayers() {
+  syncBrawlSlots()
+  if (!players.length) return
+  const picks = brawlPoolIndices()
+  brawlCards.forEach((card, i) => {
+    card.querySelector('select').selectedIndex = picks[i % picks.length]
+  })
+  brawlInitialized = true
+}
+
+function updateBoard() {
+  const left = Math.ceil(game.rules.duration-game.tick/game.rules.hz)
+  const clockText = formatClock(left)
+  const roundText = '第 '+game.round+' 回合'
+  if (isBrawl()) {
+    $('#brawlTime').textContent = clockText
+    $('#brawlRound').textContent = roundText
+    activeCards().forEach((card, i) => {
+      const t = game.tanks[i]
+      if (!t) return
+      card.classList.toggle('dead', !t.alive)
+      card.classList.toggle('winner', gap>0 && game.winner===i)
+      card.querySelectorAll('.brawlAmmo i').forEach((bar, j) =>
+        bar.classList.toggle('empty', j>=t.ammo))
+      const wins = card.querySelector('.brawlWins')
+      const text = String(score[i] ?? 0)
+      if (wins.textContent!==text) {
+        wins.textContent = text
+        wins.setAttribute('aria-label', sideNames[i]+' '+text+' 胜')
+      }
+    })
+    return
+  }
+  $('#time').textContent = clockText
+  $('#round').textContent = roundText
+  document.querySelectorAll('.score canvas').forEach((canvas,i) => {
+    teams[i].querySelectorAll('.ammo i').forEach((bar,j) =>
+      bar.classList.toggle('empty', j>=game.tanks[i].ammo))
+    const text = String(score[i])
+    if (canvas.dataset.score===text) return
+    canvas.dataset.score = text
+    canvas.width = 8*text.length-1
+    const ctx = canvas.getContext('2d')
+    ctx.fillStyle = getComputedStyle(teams[i]).color
+    for (let j=0; j<text.length; j++) {
+      digits[text[j]].forEach((row,y) => [...row].forEach((bit,x) => {
+        if (bit==='1') ctx.fillRect(x+j*8,y,1,1)
+      }))
+    }
+    canvas.setAttribute('aria-label',(i?'红方 ':'蓝方 ')+score[i]+' 分')
+  })
+}
+
+function nextRound(round,seed) {
+  if (isBrawl()) {
+    syncBrawlSlots()
+    complexity.hidden = false
+    game = createRound('random',round,seed,complexity.value,{ brawl: true, players: brawlActiveCount })
+    pair = selected()
+    replay = null
+    loading = false
+    roundFaults = []
+    ruling.hidden = true
+    $('.location span').textContent = '随机 · '+maps[game.map]
+    level.title = game.rules.width+' × '+game.rules.height+'  #'+game.seed
+    memory = Array.from({ length: brawlActiveCount }, () => ({}))
+  } else {
+    const mapMode = level.value
+    const map = mapMode==='rotate' ? round%maps.length : mapMode==='random' ? mapMode : Number(mapMode)
+    complexity.hidden = mapMode!=='random'
+    game = createRound(map,round,seed,complexity.value)
+    pair = selected()
+    replay = null
+    loading = false
+    $('.location span').textContent = (mapMode==='random' ? '随机 · ' : mapMode==='rotate' ? '轮换 · ' : '')+maps[game.map]
+    level.title = game.rules.width+' × '+game.rules.height+(mapMode==='random' ? '  #'+game.seed : '')
+    memory = [{},{}]
+  }
+  gap = 0
+  notice.hidden = true
+  terrain(game)
+  effects(game)
+  draw(game,0,showNames ? tankLabels() : null)
+  updateBoard()
+}
+
+function setPlaying(value) {
+  running = value
+  start.querySelector('use').setAttribute('href',running ? '#pause' : '#play')
+  start.querySelector('span').textContent = running ? '暂停对战' :
+    game.round>1 || game.tick ? '继续对战' : '开始对战'
+}
+
+function showTeams() {
+  if (isBrawl()) {
+    syncBrawlSlots()
+    activeCards().forEach((card, i) => {
+      const select = card.querySelector('select')
+      select.disabled = !players.length
+      select.title = select.selectedOptions[0]?.text ?? '等待选手'
+      card.querySelector('strong').textContent = players.length && pair[i] ? pair[i].name+' '+pair[i].version : '等待选手'
+    })
+    start.disabled = !players.length
+    brawlTop4.disabled = topLoading || !players.length
+    return
+  }
+  teams.forEach((team,i) => {
+    const select = team.querySelector('select')
+    select.disabled = !players.length
+    select.title = select.selectedOptions[0]?.text ?? '等待选手'
+    team.querySelector('strong').textContent = players.length && pair[i] ? pair[i].name+' '+pair[i].version : '等待选手'
+    team.querySelector('.ammo').dataset.season = players.length && pair[i] ? playerSeason(pair[i]) ?? '' : ''
+  })
+  start.disabled = !players.length
+  top2Match.disabled = topLoading || !players.length
+}
+
+function reset() {
+  score = isBrawl() ? Array(brawlCards.length).fill(0) : [0,0]
+  elapsed = 0
+  ruling.hidden = true
+  nextRound(1)
+  showTeams()
+  setPlaying(false)
+}
+
+function applyModeUI(nextMode) {
+  mode = nextMode
+  const brawl = isBrawl()
+  mode1v1.setAttribute('aria-pressed', !brawl)
+  modeBrawl.setAttribute('aria-pressed', brawl)
+  arenaMain.classList.toggle('brawl', brawl)
+  scoreboard.hidden = brawl
+  brawlBar.hidden = !brawl
+  top2Match.hidden = brawl
+  if (brawl) {
+    savedLevel = level.value
+    level.value = 'random'
+    level.disabled = true
+  } else {
+    level.disabled = false
+    level.value = savedLevel
+  }
+}
+
+function setMode(nextMode) {
+  if (nextMode===mode) return
+  setPlaying(false)
+  applyModeUI(nextMode)
+  if (isBrawl()) rollBrawlPlayers()
+  reset()
+}
+
+function effect(type) {
+  if (!audio) return
+  const tone = audio.createOscillator(), gain = audio.createGain()
+  const now = audio.currentTime
+  const [freq,duration] = type==='shot' ? [170,.12] : type==='hit' ? [100,.45] : [760,.045]
+  tone.type = type==='hit' ? 'sawtooth' : 'triangle'
+  tone.frequency.setValueAtTime(freq,now)
+  tone.frequency.exponentialRampToValueAtTime(freq/4,now+duration)
+  gain.gain.setValueAtTime(.13,now)
+  gain.gain.exponentialRampToValueAtTime(.001,now+duration)
+  tone.connect(gain).connect(audio.destination)
+  tone.start()
+  tone.stop(now+duration)
+}
+
+async function loadReplay(current) {
+  loading = true
+  notice.textContent = '正在准备对战…'
+  notice.hidden = false
+  try {
+    const result = isBrawl()
+      ? await api('brawl',{
+          players: pair.map(p=>p.id), map: 'random',
+          seed: current.seed, round: current.round, complexity: complexity.value
+        })
+      : await api('watch',{
+          a: pair[0].id, b: pair[1].id, map: current.seed===undefined ? current.map : 'random',
+          seed: current.seed, round: current.round, complexity: complexity.value
+        })
+    if (game!==current) return
+    replay = result
+    notice.hidden = true
+  } catch (error) {
+    if (game!==current) return
+    setPlaying(false)
+    notice.textContent = error.message
+  } finally {
+    if (game===current) loading = false
+  }
+}
+
+function showRuling(side) {
+  const {ticks,opening,error,winner,actions} = replay
+  const names = pair.map((p,i)=>side[i]+' '+p.name+' '+p.version)
+  const reason = error.replaceAll('执行超过硬时限','执行超过硬时限（3 秒无响应）')
+    .replace(/[AB] 方/g, label => names[label==='A 方' ? 0 : 1]+' ')
+  const result = winner<0 ? '双方判平' : side[1-winner]+'判负，'+names[winner]+' 获胜'
+  notice.textContent = winner<0 ? '裁判判平' : side[1-winner]+'判负，'+side[winner]+'得分'
+  ruling.textContent = '第 '+game.round+' 回合 · 第 '+(ticks+1)+' 步（tick '+ticks+'） · 种子 '+opening.seed+
+    ' · '+reason+'，'+result+(actions ? '' : '。本局未能保存回放。')
+  ruling.hidden = false
+}
+
+function showBrawlFaults() {
+  if (!roundFaults.length) return
+  const parts = roundFaults.map(f => {
+    const p = pair[f.side]
+    const label = sideNames[f.side]+(p ? ' '+p.name+' '+p.version : '')
+    return label+'（tick '+f.tick+'：'+f.error+'）'
+  })
+  ruling.textContent = '第 '+game.round+' 回合 · 异常淘汰：'+parts.join('；')
+  ruling.hidden = false
+}
+
+function advance() {
+  if (gap>0) {
+    if (--gap===0) nextRound(game.round+1)
+    return
+  }
+  if (!privatePreview && !replay) {
+    loadReplay(game)
+    return
+  }
+  if (isBrawl() && replay?.faults?.length) {
+    let faulted = false
+    for (const f of replay.faults) {
+      if (f.tick===game.tick && game.tanks[f.side]?.alive) {
+        game.tanks[f.side].alive = false
+        roundFaults.push(f)
+        faulted = true
+      }
+    }
+    if (faulted) showBrawlFaults()
+  }
+  const actions = privatePreview
+    ? pair.map((p,i) => game.tanks[i].alive ? p.decide(observe(game,i),memory[i]) : { move: 0, turn: 0, fire: false })
+    : replay.actions?.[game.tick]
+  if (actions) {
+    step(game, actions)
+    effects(game)
+    if (sound) [...new Set(game.events.map(e => e.type))].forEach(effect)
+  } else if (replay?.error || (isBrawl() && replay && game.tick>=replay.ticks)) {
+    game.winner = replay.winner
+  } else {
+    setPlaying(false)
+    notice.hidden = false
+    notice.textContent = '回放与对局不同步，请重置比赛'
+    return
+  }
+  if (game.winner!==null) {
+    if (game.winner>=0) score[game.winner]++
+    if (isBrawl()) {
+      if (replay?.error) {
+        ruling.textContent = '第 '+game.round+' 回合 · '+replay.error
+        ruling.hidden = false
+        notice.textContent = game.winner<0 ? '平局' : sideNames[game.winner]+'获胜'
+      } else if (game.winner<0) {
+        notice.textContent = '平局'
+      } else {
+        const w = pair[game.winner]
+        notice.textContent = sideNames[game.winner]+'获胜'+(w ? ' · '+w.name+' '+w.version : '')
+      }
+    } else {
+      const selfHit = game.events.some(e => e.type==='hit' && e.owner===e.id)
+      const side = ['蓝方','红方']
+      if (replay?.error) showRuling(side)
+      else notice.textContent = game.winner<0 ? '平局' : selfHit
+        ? side[1-game.winner]+'误伤自己，'+side[game.winner]+'得分'
+        : side[game.winner]+'赢下本回合'
+    }
+    notice.hidden = false
+    gap = rules.hz*2
+  }
+  updateBoard()
+}
+
+let last=performance.now()
+function frame(now) {
+  const dt = Math.min(.1,(now-last)/1000)
+  last = now
+  if (running && !loading) {
+    elapsed += dt*speed*rules.hz
+    while (elapsed>=1 && running && !loading) {
+      elapsed--
+      advance()
+    }
+  }
+  if (running) draw(game,dt*speed,showNames ? tankLabels() : null)
+  requestAnimationFrame(frame)
+}
+
+function findPlayerIndex(id) {
+  const exact = players.findIndex(p=>p.id===id)
+  if (exact>=0) return exact
+  const canonical = id.replace(/^draft:/,'')
+  return players.findIndex(p=>playerKey(p)===canonical)
+}
+
+function watchMatchup(a, b, autoplay = true) {
+  const ia = findPlayerIndex(a), ib = findPlayerIndex(b)
+  if (ia<0 || ib<0) return false
+  if (isBrawl()) {
+    setPlaying(false)
+    applyModeUI('1v1')
+  }
+  teams[0].querySelector('select').selectedIndex = ia
+  teams[1].querySelector('select').selectedIndex = ib
+  reset()
+  if (autoplay) {
+    try { audio ??= new AudioContext() } catch {}
+    setPlaying(true)
+  }
+  if (window.innerWidth < 1100) window.scrollTo({ top: 0, behavior: 'smooth' })
+  return true
+}
+
+level.add(new Option('随机地图','random'))
+level.add(new Option('轮换固定','rotate'))
+maps.forEach((name,i) => level.add(new Option(name+'  '+sizes[i].width+' × '+sizes[i].height,i)))
+level.onchange = () => nextRound(game.round+(gap>0 ? 1 : 0))
+complexity.onchange = () => nextRound(game.round+(gap>0 ? 1 : 0),gap ? undefined : game.seed)
+$('#shuffle').onclick = () => {
+  if (!isBrawl()) level.value = 'random'
+  nextRound(game.round+(gap>0 ? 1 : 0))
+}
+mode1v1.onclick = () => setMode('1v1')
+modeBrawl.onclick = () => setMode('brawl')
+countButtons.forEach(btn => btn.onclick = () => {
+  const nextCount = Number(btn.dataset.count)
+  if (nextCount===brawlTargetCount) return
+  brawlTargetCount = nextCount
+  const prevActive = brawlActiveCount
+  syncBrawlSlots()
+  if (brawlActiveCount>prevActive && players.length) {
+    const used = new Set(brawlCards.slice(0, prevActive).map(c => c.querySelector('select').selectedIndex))
+    const candidates = brawlPoolIndices().filter(idx => !used.has(idx))
+    for (let i=prevActive; i<brawlActiveCount; i++) {
+      brawlCards[i].querySelector('select').selectedIndex = candidates.shift() ?? (i % players.length)
+    }
+  }
+  reset()
+})
+async function pickTopEntrants(n) {
+  let ranked = []
+  if (!privatePreview) {
+    try {
+      const snapshot = await api('leaderboard')
+      const seen = new Set()
+      for (const row of snapshot.rows ?? []) {
+        const idx = findPlayerIndex(row.id)
+        if (idx>=0 && !seen.has(idx)) { seen.add(idx); ranked.push(idx) }
+      }
+    } catch {}
+  }
+  if (ranked.length>=2) return ranked.slice(0, n)
+  return players.length===1 ? [0, 0] : players.slice(0, n).map((_, i) => i)
+}
+
+$('#brawlRoll').onclick = () => {
+  rollBrawlPlayers()
+  reset()
+}
+brawlTop4.onclick = async () => {
+  if (topLoading || !players.length) return
+  topLoading = true
+  brawlTop4.disabled = true
+  try {
+    const picked = await pickTopEntrants(4)
+    if (!isBrawl() || !players.length) return
+    brawlTargetCount = Math.max(2, Math.min(4, picked.length))
+    syncBrawlSlots()
+    picked.forEach((idx, i) => {
+      brawlCards[i].querySelector('select').selectedIndex = idx
+    })
+    brawlInitialized = true
+    reset()
+    try { audio ??= new AudioContext() } catch {}
+    setPlaying(true)
+  } finally {
+    topLoading = false
+    showTeams()
+  }
+}
+top2Match.onclick = async () => {
+  if (topLoading || !players.length) return
+  topLoading = true
+  top2Match.disabled = true
+  try {
+    const picked = await pickTopEntrants(2)
+    if (isBrawl() || !players.length) return
+    teams[0].querySelector('select').selectedIndex = picked[0]
+    teams[1].querySelector('select').selectedIndex = picked[1] ?? picked[0]
+    reset()
+    try { audio ??= new AudioContext() } catch {}
+    setPlaying(true)
+  } finally {
+    topLoading = false
+    showTeams()
+  }
+}
+teams.forEach((team,i) => {
+  const select = team.querySelector('select')
+  select.onchange = reset
+  portrait(team.querySelector('canvas'),i)
+  for (let j=0; j<rules.ammo; j++) team.querySelector('.ammo').append(document.createElement('i'))
+})
+brawlCards.forEach((card,i) => {
+  const select = card.querySelector('select')
+  select.onchange = reset
+  portrait(card.querySelector('canvas'),i)
+  for (let j=0; j<rules.ammo; j++) card.querySelector('.brawlAmmo').append(document.createElement('i'))
+})
+
+let rosterKey, rosterRequest = 0
+function updatePlayers(list) {
+  const filtered = privatePreview ? list : list.filter(p=>p.season==='S2' || p.draft)
+  const next = filtered.length ? filtered : list
+  const key = JSON.stringify(next)
+  if (key===rosterKey) return
+  const teamSelects = teams.map(team=>team.querySelector('select'))
+  const brawlSelects = brawlCards.map(card=>card.querySelector('select'))
+  let missing1v1 = false, missingBrawl = false
+  const s2 = next.reduce((acc, p, idx) => (p.season==='S2' && acc.push(idx), acc), [])
+  const defaults = s2.length>=2 ? s2 : s2.length===1 && next.length>1 ? [s2[0], s2[0] ? 0 : 1] : [0, Math.min(1, next.length-1)]
+  teamSelects.forEach((select,i) => {
+    const previous = players[select.selectedIndex]
+    const index = previous ? next.findIndex(p=>playerKey(p)===playerKey(previous)) : -1
+    if (previous && index<0) missing1v1 = true
+    select.replaceChildren(...next.map(playerOption))
+    select.selectedIndex = index>=0 ? index : (next.length ? defaults[i] : -1)
+  })
+  brawlSelects.forEach((select,i) => {
+    const previous = brawlInitialized ? players[select.selectedIndex] : null
+    const index = previous ? next.findIndex(p=>playerKey(p)===playerKey(previous)) : -1
+    if (previous && index<0 && i<brawlActiveCount) missingBrawl = true
+    select.replaceChildren(...next.map(playerOption))
+    select.selectedIndex = index>=0 ? index : (next.length ? i % next.length : -1)
+  })
+  players = next
+  rosterKey = key
+  if (pendingMatchup) {
+    const { a, b } = pendingMatchup
+    pendingMatchup = null
+    if (watchMatchup(a, b, false)) return
+  }
+  if (isBrawl()) {
+    if (!brawlInitialized || missingBrawl) {
+      rollBrawlPlayers()
+      reset()
+      return
+    }
+  } else if (missing1v1) {
+    reset()
+    return
+  }
+  pair = selected()
+  showTeams()
+  if (game && showNames && !running) draw(game,0,tankLabels())
+}
+
+async function loadPlayers() {
+  const token = ++rosterRequest
+  try {
+    const {players:entries} = await api('players')
+    if (token!==rosterRequest) return
+    updatePlayers(entries)
+  } catch {}
+}
+
+function togglePlay() {
+  if (start.disabled) return
+  try { audio ??= new AudioContext() } catch {}
+  setPlaying(!running)
+}
+start.onclick = togglePlay
+window.addEventListener('keydown', event => {
+  if (event.code!=='Space' || event.ctrlKey || event.altKey || event.metaKey || start.disabled) return
+  if (document.querySelector('dialog[open]')) return
+  const ignore = 'input,textarea,select,#matrix td,#leagueHost button,#leagueHost a'
+  if ([event.target, document.activeElement].some(el => el instanceof Element && (el.isContentEditable || el.closest(ignore)))) return
+  event.preventDefault()
+  if (!event.repeat) togglePlay()
+})
+$('#restart').onclick = reset
+const rates = document.querySelectorAll('.rates button')
+rates.forEach((button,i) => button.onclick = () => {
+  speed = 2**i
+  rates.forEach(el => el.setAttribute('aria-pressed',el===button))
+})
+toggleNames.onclick = () => {
+  showNames = !showNames
+  toggleNames.setAttribute('aria-pressed', String(showNames))
+  toggleNames.title = toggleNames.ariaLabel = showNames ? '隐藏坦克名称' : '显示坦克名称'
+  if (game) draw(game,0,showNames ? tankLabels() : null)
+}
+$('#volume').onclick = () => {
+  sound = !sound
+  $('#volume use').setAttribute('href',sound ? '#sound' : '#mute')
+  $('#volume').ariaLabel = $('#volume').title = sound ? '静音' : '开启音效'
+}
+$('#full').onclick = () => document.fullscreenElement ?
+  document.exitFullscreen() : document.documentElement.requestFullscreen()
+
+window.addEventListener('watchmatchup', ({ detail }) => watchMatchup(detail.a, detail.b))
+
+reset()
+if (privatePreview) {
+  updatePlayers((await import('./agents/roster.js')).players)
+} else {
+  window.addEventListener('rosterchange',loadPlayers)
+  loadPlayers()
+  setInterval(() => {
+    if (!document.hidden) loadPlayers()
+  },5000)
+}
+requestAnimationFrame(frame)
