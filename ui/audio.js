@@ -108,7 +108,7 @@ export function createAudio() {
 
     for (const name of SFX_NAMES) {
       const url = `${SFX_BASE_URL}${name}.wav`;
-      fetch(url)
+      fetch(url, { cache: 'no-store' })
         .then((res) => (res.ok ? res.arrayBuffer() : null))
         .then((arr) => {
           if (!arr || !ctx) return null;

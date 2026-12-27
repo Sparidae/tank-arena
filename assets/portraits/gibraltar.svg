@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Gibraltar">
+  <defs>
+    <linearGradient id="gb-gold" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#fde68a"/>
+      <stop offset="35%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#92400e"/>
+    </linearGradient>
+    <linearGradient id="gb-armor" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#475569"/>
+      <stop offset="50%" stop-color="#273142"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="gb-visor" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#b45309"/>
+      <stop offset="32%" stop-color="#fbbf24"/>
+      <stop offset="52%" stop-color="#fef3c7"/>
+      <stop offset="72%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#92400e"/>
+    </linearGradient>
+    <linearGradient id="gb-skin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d4956a"/>
+      <stop offset="100%" stop-color="#9c623d"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Massive heavy armored shoulder pauldrons (unmistakable fortified bulk) -->
+  <path d="M4 128 L10 86 C15 70, 30 62, 46 62 L82 62 C98 62, 113 70, 118 86 L124 128 Z"
+        fill="url(#gb-armor)" stroke="#0a0f18" stroke-width="2.6" stroke-linejoin="round"/>
+
+  <!-- Left & Right thick orange-gold armored pauldrons -->
+  <path d="M6 122 L12 84 C17 71, 29 66, 44 67 L48 92 L24 126 Z"
+        fill="url(#gb-gold)" stroke="#1e1408" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M122 122 L116 84 C111 71, 99 66, 84 67 L80 92 L104 126 Z"
+        fill="url(#gb-gold)" stroke="#1e1408" stroke-width="2.4" stroke-linejoin="round"/>
+
+  <!-- White tactical shield chevrons on pauldrons -->
+  <path d="M16 92 L32 82 L34 89 L18 99 Z" fill="#fef3c7" opacity="0.9"/>
+  <path d="M112 92 L96 82 L94 89 L110 99 Z" fill="#fef3c7" opacity="0.9"/>
+
+  <!-- Heavy raised armored gorget / blast collar -->
+  <path d="M30 82 C44 74, 84 74, 98 82 L94 114 C78 122, 50 122, 34 114 Z"
+        fill="url(#gb-armor)" stroke="#0b1019" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M36 90 C50 96, 78 96, 92 90 L88 106 C74 112, 54 112, 40 106 Z"
+        fill="url(#gb-gold)" stroke="#3d2105" stroke-width="1.6"/>
+  <!-- Dome energy core badge on chest -->
+  <rect x="54" y="95" width="20" height="8" rx="2" fill="#111827" stroke="#fef3c7" stroke-width="1.3"/>
+  <rect x="57" y="97.5" width="14" height="3" rx="1" fill="#38bdf8"/>
+
+  <!-- Heavy armored helmet dome -->
+  <path d="M36 56 C35 28, 46 14, 64 14 C82 14, 93 28, 92 56 L88 76 C82 86, 74 90, 64 90 C54 90, 46 86, 40 76 Z"
+        fill="url(#gb-armor)" stroke="#090e16" stroke-width="2.6" stroke-linejoin="round"/>
+
+  <!-- Orange-gold crest & helmet brow plate -->
+  <path d="M40 38 C44 21, 53 16, 64 16 C75 16, 84 21, 88 38 L80 42 C72 38, 56 38, 48 42 Z"
+        fill="url(#gb-gold)" stroke="#2b1704" stroke-width="1.8"/>
+  <rect x="59" y="16" width="10" height="22" rx="2" fill="#fef3c7" opacity="0.88"/>
+
+  <!-- Lower rugged face & beard/jawline -->
+  <path d="M45 58 L83 58 L81 74 C78 82, 71 86, 64 86 C57 86, 50 82, 47 74 Z" fill="url(#gb-skin)"/>
+  <!-- Strong goatee/beard & armored chin guard -->
+  <path d="M48 70 C54 78, 74 78, 80 70 L78 82 C72 88, 56 88, 50 82 Z" fill="#231914"/>
+  <path d="M55 75 Q64 78 73 75" fill="none" stroke="#f3d2b8" stroke-width="2" stroke-linecap="round"/>
+  <!-- Tactical metallic chin strap & ear comms -->
+  <rect x="33" y="48" width="8" height="18" rx="3" fill="url(#gb-gold)" stroke="#111827" stroke-width="1.6"/>
+  <rect x="87" y="48" width="8" height="18" rx="3" fill="url(#gb-gold)" stroke="#111827" stroke-width="1.6"/>
+  <path d="M42 78 L54 88 L74 88 L86 78 L82 91 L46 91 Z" fill="#1e293b" stroke="#f59e0b" stroke-width="1.4" stroke-linejoin="round"/>
+
+  <!-- Iconic wide heavy armored visor -->
+  <path d="M40 44 L88 44 L85 60 L70 62 L64 58 L58 62 L43 60 Z"
+        fill="#0f172a" stroke="#fef3c7" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M43 47 L85 47 L83 57 L70 59 L64 55 L58 59 L45 57 Z" fill="url(#gb-visor)"/>
+  <!-- Crisp angled visor specular glint -->
+  <polygon points="48,48 59,48 53,57 46,56" fill="#ffffff" opacity="0.55"/>
+</svg>

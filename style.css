@@ -313,14 +313,63 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 .stage-col {
   min-width: 0;
   min-height: 0;
-  padding: 8px 14px 8px;
+  padding: 6px 14px 8px;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: 6px;
 }
 
-.stage-col.no-keybar {
-  grid-template-rows: auto minmax(0, 1fr);
+.top-strips {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* Range-Only Compact Weapon Spec Strip */
+.weapon-spec-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 4px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--wep-color, #38bdf8);
+  border-radius: 7px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wspec-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 8px;
+  background: var(--bg);
+  border: 1px solid #262e3c;
+  border-radius: 5px;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.wspec-chip span {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.wspec-chip b {
+  font: 800 11.5px/1 Consolas, "Segoe UI", sans-serif;
+  color: #edf3ff;
+}
+
+.wspec-chip.mech {
+  margin-left: auto;
+  border-color: color-mix(in srgb, var(--wep-color, #38bdf8) 45%, #262e3c);
+}
+
+.wspec-chip.mech b {
+  color: var(--wep-color, #67e8f9);
 }
 
 /* Combatant Strip */

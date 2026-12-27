@@ -35,6 +35,24 @@ function setWidth(el, pct) {
   if (el.style.width !== s) el.style.width = s;
 }
 
+// Legend class roles & weapon perk metadata
+const HERO_ROLES = {
+  wraith: '游击',
+  ash: '突击',
+  gibraltar: '支援',
+  bangalore: '突击',
+  bloodhound: '侦察',
+  rampart: '控场',
+};
+
+const WEAPON_PERKS = {
+  flatline: { perk: '重弹横控', mech: '确定性横摆后坐力' },
+  r99: { perk: '极速融甲', mech: '1080 RPM 极速爆发' },
+  peacekeeper: { perk: '收束器', mech: '收束器 11.5°→2.2°' },
+  sentinel: { perk: '小电充能', mech: '小电充能 120s · 15s/发 · 充能换弹' },
+  devotion: { perk: '蓄力满转', mech: '1.5s 蓄力 300→900 RPM' },
+};
+
 // Custom Keybinds, Slide Mode & Volume (persisted in localStorage)
 const KEYBIND_STORAGE_KEY = 'tanke-s3-keybinds-v1';
 const SLIDE_MODE_STORAGE_KEY = 'tanke-s3-slide-mode-v1';
@@ -201,9 +219,14 @@ const app = {
   doneHandled: false,
   accumulator: 0,
   lastFrameMs: 0,
+  // Loadout Modal State
+  modalOpen: false,
+  modalSlot: -1, // -1 for Range player, 0..5 for 3v3 squad slot
+  modalDirty: false,
+  pausedBeforeModal: false,
 };
 
-// Input State (Human P0 in Range mode)
+// Input State (Human P0 in Range mode or controlled tank in 3v3)
 const held = new Set();
 const latched = {
   jump: false,
@@ -224,13 +247,13 @@ let healIntentTicks = 0;
 let healObservedActive = false;
 
 // DOM Refs
-const stageCol = document.querySelector('.stage-col');
 const canvas = $('arena');
 const arenaWrap = $('arenaWrap');
 const workspace = $('workspace');
 const drawer = $('drawer');
 const keybindList = $('keybindList');
 const rangeStrip = $('rangeStrip');
+const rangeWeaponStats = $('rangeWeaponStats');
 const arenaStrip = $('arenaStrip');
 const blueSquadEl = $('blueSquad');
 const redSquadEl = $('redSquad');
@@ -242,6 +265,12 @@ const matchOver = $('matchOver');
 const volSlider = $('volSlider');
 const volPctEl = $('volPct');
 const volCtrlEl = volSlider?.parentElement;
+const loadoutModal = $('loadoutModal');
+const loadoutSquadBoard = $('loadoutSquadBoard');
+const loadoutRandomBtn = $('btnLoadoutRandom');
+const loadoutLegendGrid = $('loadoutLegendGrid');
+const loadoutLegendDetail = $('loadoutLegendDetail');
+const loadoutWeaponGrid = $('loadoutWeaponGrid');
 const squadRows = [];
 
 const renderer = createRenderer(canvas);
@@ -311,6 +340,310 @@ function getSupplies(tank) {
   };
 }
 
+// Helper to apply hero/weapon data onto clickable triggers
+function syncHeroTrigger(btn, imgEl, nameEl, heroId) {
+  const h = HEROES[heroId] || HERO_LIST[0];
+  if (!h) return;
+  const deep = h.palette?.[0] || '#221c33';
+  btn.style.setProperty('--hero-color', h.color);
+  btn.style.setProperty('--hero-deep', deep);
+  const src = `./assets/portraits/${h.id}.svg`;
+  if (imgEl.getAttribute('src') !== src) imgEl.setAttribute('src', src);
+  imgEl.alt = h.name;
+  setText(nameEl, h.name);
+}
+
+function syncWeaponTrigger(btn, imgEl, nameEl, weaponId) {
+  const w = WEAPONS[weaponId] || WEAPON_LIST[0];
+  if (!w) return;
+  btn.style.setProperty('--wep-color', w.color || '#38bdf8');
+  const src = `./assets/weapons/${w.id}.svg`;
+  if (imgEl.getAttribute('src') !== src) imgEl.setAttribute('src', src);
+  imgEl.alt = w.shortName || w.name;
+  setText(nameEl, w.shortName || w.name);
+}
+
+// Range-Only Active Weapon Numeric Spec Strip (#rangeWeaponStats)
+function updateRangeWeaponStats() {
+  const w = WEAPONS[app.rangePlayer.weapon] || WEAPON_LIST[0];
+  if (!w) return;
+  const dt = RULES.dt || 0.05;
+  const walkSpeed = RULES.move?.walkSpeed ?? 173;
+
+  rangeWeaponStats.style.setProperty('--wep-color', w.color || '#38bdf8');
+
+  let dmgStr = String(w.damage);
+  if ((w.pellets ?? 1) > 1) {
+    dmgStr = `${w.pellets}×${w.damage} (${w.pellets * w.damage})`;
+  } else if (w.ampedDamage) {
+    dmgStr = `${w.damage} (增幅 ${w.ampedDamage})`;
+  }
+
+  const rpmStr = w.rpmMin && w.rpmMax ? `${w.rpmMin}→${w.rpmMax} RPM` : `${w.rpm} RPM`;
+  const velStr = `${w.bulletSpeed} px/s`;
+  const tacSec = ((w.reloadTicks ?? 30) * dt).toFixed(1);
+  const empSec = ((w.emptyReloadTicks ?? w.reloadTicks ?? 30) * dt).toFixed(1);
+  const magStr = `${w.magSize}发 · ${tacSec}s / ${empSec}s`;
+
+  const movePct = Math.round((w.fireMoveMult ?? 1) * 100);
+  const movePx = Math.round(walkSpeed * (w.fireMoveMult ?? 1));
+  const moveStr = `${movePx} px/s (${movePct}%)`;
+  const mechStr = WEAPON_PERKS[w.id]?.mech || '精准射击';
+
+  setText($('wSpecDmg'), dmgStr);
+  setText($('wSpecRpm'), rpmStr);
+  setText($('wSpecVel'), velStr);
+  setText($('wSpecMag'), magStr);
+  setText($('wSpecMove'), moveStr);
+  setText($('wSpecMech'), mechStr);
+}
+
+function syncAllLoadoutTriggers() {
+  syncHeroTrigger($('p0HeroBtn'), $('p0HeroImg'), $('p0HeroName'), app.rangePlayer.hero);
+  syncWeaponTrigger($('p0WeaponBtn'), $('p0WeaponImg'), $('p0WeaponName'), app.rangePlayer.weapon);
+  updateRangeWeaponStats();
+
+  for (let i = 0; i < squadRows.length; i++) {
+    const ui = squadRows[i];
+    const slot = app.squads[i];
+    syncHeroTrigger(ui.heroBtn, ui.heroImg, ui.heroName, slot.hero);
+    syncWeaponTrigger(ui.wepBtn, ui.wepImg, ui.wepName, slot.weapon);
+  }
+}
+
+// Apex Slanted Legend & Weapon Select Modal
+function getModalSlotConfig() {
+  if (app.modalSlot < 0) return app.rangePlayer;
+  return app.squads[app.modalSlot] || app.squads[0];
+}
+
+function openLoadoutModal(slotIdx) {
+  app.modalSlot = slotIdx;
+  if (!app.modalOpen) {
+    app.modalOpen = true;
+    app.modalDirty = false;
+    app.pausedBeforeModal = app.paused;
+    app.paused = true;
+    held.clear();
+    pointer.down = false;
+    syncPauseUI();
+  }
+  loadoutModal.hidden = false;
+  renderLoadoutModal();
+}
+
+function closeLoadoutModal() {
+  if (!app.modalOpen) return;
+  const shouldRestartArena = app.modalDirty && !isRangeMode();
+  app.modalOpen = false;
+  app.modalDirty = false;
+  loadoutModal.hidden = true;
+  if (shouldRestartArena) {
+    app.paused = false;
+    syncPauseUI();
+    startNewMatch();
+  } else {
+    app.paused = app.pausedBeforeModal;
+    syncPauseUI();
+  }
+}
+
+function randomizeArenaSquads() {
+  const shuffle = (arr) => {
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  };
+  const blueHeroes = shuffle(HERO_LIST).slice(0, 3);
+  const redHeroes = shuffle(HERO_LIST).slice(0, 3);
+  const pickWeapon = () => WEAPON_LIST[Math.floor(Math.random() * WEAPON_LIST.length)].id;
+
+  for (let i = 0; i < 3; i++) {
+    app.squads[i].hero = blueHeroes[i].id;
+    app.squads[i].weapon = pickWeapon();
+    app.squads[i + 3].hero = redHeroes[i].id;
+    app.squads[i + 3].weapon = pickWeapon();
+  }
+  app.modalDirty = true;
+  syncAllLoadoutTriggers();
+  renderLoadoutModal();
+}
+
+function renderLoadoutModal() {
+  const inArena = app.modalSlot >= 0;
+  const activeCfg = getModalSlotConfig();
+
+  // Title & Randomize button
+  const titleEl = $('loadoutModalTitle');
+  if (inArena) {
+    const teamLabel = app.modalSlot < 3 ? `蓝队 ${(app.modalSlot % 3) + 1} 号` : `红队 ${(app.modalSlot % 3) + 1} 号`;
+    titleEl.innerHTML = `APEX <b>3v3 阵容配置 · ${teamLabel}</b>`;
+  } else {
+    titleEl.innerHTML = 'APEX <b>靶场配置</b>';
+  }
+  loadoutRandomBtn.hidden = !inArena;
+
+  // Full-Squad 6-Slot Draft Board (3v3 mode)
+  loadoutSquadBoard.hidden = !inArena;
+  if (inArena) {
+    loadoutSquadBoard.innerHTML = '';
+    const teams = [
+      { cls: 'blue', title: '蓝队 BLUE', prefix: '蓝', start: 0 },
+      { cls: 'red', title: '红队 RED', prefix: '红', start: 3 },
+    ];
+    for (const tm of teams) {
+      const col = document.createElement('div');
+      col.className = `squad-col ${tm.cls}`;
+      const head = document.createElement('div');
+      head.className = 'squad-col-head';
+      head.innerHTML = `<span>${tm.title}</span>`;
+      const list = document.createElement('div');
+      list.className = 'squad-col-list';
+
+      for (let k = 0; k < 3; k++) {
+        const idx = tm.start + k;
+        const s = app.squads[idx];
+        const h = HEROES[s.hero] || HERO_LIST[0];
+        const w = WEAPONS[s.weapon] || WEAPON_LIST[0];
+        const isHuman = app.arenaHumanIndex === idx;
+
+        const card = document.createElement('div');
+        card.className = `roster-slot-card${app.modalSlot === idx ? ' active' : ''}`;
+        card.setAttribute('role', 'button');
+        card.setAttribute('tabindex', '0');
+        card.dataset.slot = String(idx);
+
+        card.innerHTML = `
+          <span class="roster-slot-idx">${tm.prefix}${k + 1}</span>
+          <span class="roster-slot-avatar" style="--hero-color:${h.color};--hero-deep:${h.palette?.[0] || '#221c33'}">
+            <img class="roster-slot-img" src="./assets/portraits/${h.id}.svg" alt="${h.name}">
+          </span>
+          <span class="roster-slot-hero">${h.name}</span>
+          <span class="roster-slot-weapon" style="--wep-color:${w.color || '#38bdf8'}">
+            <img class="roster-slot-wep-img" src="./assets/weapons/${w.id}.svg" alt="${w.shortName || w.name}">
+            <span class="roster-slot-wep-name">${w.shortName || w.name}</span>
+          </span>
+        `;
+
+        const ctrlBtn = document.createElement('button');
+        ctrlBtn.type = 'button';
+        ctrlBtn.className = `roster-ctrl-btn${isHuman ? ' human' : ''}`;
+        ctrlBtn.textContent = isHuman ? '手操' : 'AI';
+        ctrlBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          app.arenaHumanIndex = app.arenaHumanIndex === idx ? null : idx;
+          clearInputs();
+          syncModeUI();
+          updateHud();
+          renderLoadoutModal();
+          requestAnimationFrame(resizeCanvas);
+        });
+        card.appendChild(ctrlBtn);
+
+        const selectSlot = () => {
+          if (app.modalSlot === idx) return;
+          app.modalSlot = idx;
+          renderLoadoutModal();
+        };
+        card.addEventListener('click', selectSlot);
+        card.addEventListener('keydown', (e) => {
+          if (e.code === 'Enter' || e.code === 'Space') {
+            e.preventDefault();
+            selectSlot();
+          }
+        });
+
+        list.appendChild(card);
+      }
+
+      col.append(head, list);
+      loadoutSquadBoard.appendChild(col);
+    }
+  }
+
+  // 6 Slanted Parallelogram Legend Cards
+  loadoutLegendGrid.innerHTML = '';
+  for (const h of HERO_LIST) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `legend-card${activeCfg.hero === h.id ? ' active' : ''}`;
+    card.dataset.hero = h.id;
+    card.style.setProperty('--hero-color', h.color);
+    card.style.setProperty('--hero-deep', h.palette?.[0] || '#221c33');
+    const role = HERO_ROLES[h.id] || '传奇';
+    card.innerHTML = `
+      <div class="legend-card-art">
+        <span class="legend-role">${role}</span>
+        <img class="legend-portrait" src="./assets/portraits/${h.id}.svg" alt="${h.name}">
+      </div>
+      <div class="legend-name"><span>${h.name}</span></div>
+    `;
+    card.addEventListener('click', () => {
+      if (activeCfg.hero === h.id) return;
+      activeCfg.hero = h.id;
+      syncAllLoadoutTriggers();
+      if (inArena) {
+        app.modalDirty = true;
+        renderLoadoutModal();
+      } else {
+        renderLoadoutModal();
+        startNewMatch();
+      }
+    });
+    loadoutLegendGrid.appendChild(card);
+  }
+
+  // 1-line Legend passive + Q detail strip
+  const selHero = HEROES[activeCfg.hero] || HERO_LIST[0];
+  loadoutLegendDetail.style.setProperty('--hero-color', selHero.color);
+  loadoutLegendDetail.innerHTML = `
+    <strong class="legend-detail-name">${selHero.name}</strong>
+    <span class="legend-detail-item"><span class="legend-detail-tag">被动 · ${selHero.passiveName}</span><span>${selHero.passiveDesc}</span></span>
+    <span class="legend-detail-item"><span class="legend-detail-tag tac">Q · ${selHero.tacticalName}</span><span>${selHero.tacticalDesc}</span></span>
+  `;
+
+  // 5 Slanted Weapon Cards
+  loadoutWeaponGrid.innerHTML = '';
+  for (const w of WEAPON_LIST) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `weapon-card${activeCfg.weapon === w.id ? ' active' : ''}`;
+    card.dataset.weapon = w.id;
+    card.style.setProperty('--wep-color', w.color || '#38bdf8');
+    const dmgTxt = (w.pellets ?? 1) > 1 ? `${w.pellets}×${w.damage}伤` : `${w.damage}伤`;
+    const rpmTxt = w.rpmMin && w.rpmMax ? `${w.rpmMin}-${w.rpmMax}RPM` : `${w.rpm}RPM`;
+    const perkTxt = WEAPON_PERKS[w.id]?.perk || '';
+    card.innerHTML = `
+      <div class="weapon-card-inner">
+        <div class="weapon-art">
+          <img class="weapon-icon" src="./assets/weapons/${w.id}.svg" alt="${w.shortName || w.name}">
+        </div>
+        <div class="weapon-card-head">
+          <span class="weapon-name">${w.shortName || w.name}</span>
+          <span class="weapon-perk">${perkTxt}</span>
+        </div>
+        <div class="weapon-stats">${dmgTxt} · ${rpmTxt} · ${w.magSize}发</div>
+      </div>
+    `;
+    card.addEventListener('click', () => {
+      if (activeCfg.weapon === w.id) return;
+      activeCfg.weapon = w.id;
+      syncAllLoadoutTriggers();
+      if (inArena) {
+        app.modalDirty = true;
+        renderLoadoutModal();
+      } else {
+        renderLoadoutModal();
+        startNewMatch();
+      }
+    });
+    loadoutWeaponGrid.appendChild(card);
+  }
+}
+
 // Keybind Drawer UI
 function buildKeybindDrawer() {
   keybindList.innerHTML = '';
@@ -375,44 +708,8 @@ function syncKeybindUI() {
   );
 }
 
-function fillHeroSelect(sel, value) {
-  sel.innerHTML = '';
-  for (const hero of HERO_LIST) {
-    const opt = document.createElement('option');
-    opt.value = hero.id;
-    opt.textContent = hero.name;
-    sel.appendChild(opt);
-  }
-  sel.value = value;
-}
-
-function fillWeaponSelect(sel, value) {
-  sel.innerHTML = '';
-  for (const wep of WEAPON_LIST) {
-    const opt = document.createElement('option');
-    opt.value = wep.id;
-    opt.textContent = wep.shortName || wep.name;
-    sel.appendChild(opt);
-  }
-  sel.value = value;
-}
-
-function setHeroSwatch(el, heroId) {
-  if (!el) return;
-  const hero = HEROES[heroId];
-  const color = hero?.color || '#59baff';
-  if (el.style.backgroundColor !== color) {
-    el.style.backgroundColor = color;
-    el.style.boxShadow = `0 0 6px ${color}66, 0 0 0 1px rgba(255,255,255,0.25)`;
-  }
-}
-
-// Build Range player selectors + 6 compact 3v3 squad rows
-function buildSelectors() {
-  fillHeroSelect($('p0Hero'), app.rangePlayer.hero);
-  setHeroSwatch($('p0HeroSwatch'), app.rangePlayer.hero);
-  fillWeaponSelect($('p0W0'), app.rangePlayer.weapon);
-
+// Build 6 compact 3v3 squad rows with clickable Apex triggers (zero <select> elements!)
+function buildSquadRows() {
   blueSquadEl.innerHTML = '';
   redSquadEl.innerHTML = '';
   squadRows.length = 0;
@@ -437,30 +734,35 @@ function buildSelectors() {
       requestAnimationFrame(resizeCanvas);
     });
 
-    const swatchEl = document.createElement('i');
-    swatchEl.className = 'hero-swatch';
-    swatchEl.setAttribute('aria-hidden', 'true');
-    setHeroSwatch(swatchEl, slot.hero);
-
-    const heroSel = document.createElement('select');
-    heroSel.className = 'mini-select hero-select';
-    heroSel.setAttribute('aria-label', `${slot.team === 0 ? '蓝队' : '红队'} ${(i % 3) + 1} 号英雄`);
-    fillHeroSelect(heroSel, slot.hero);
-    heroSel.addEventListener('change', (e) => {
-      app.squads[i].hero = e.target.value;
-      setHeroSwatch(swatchEl, e.target.value);
-      e.target.blur();
-      if (app.mode === 'arena') startNewMatch();
+    const heroBtn = document.createElement('button');
+    heroBtn.type = 'button';
+    heroBtn.className = 'hero-trigger';
+    heroBtn.setAttribute('aria-label', `${slot.team === 0 ? '蓝队' : '红队'} ${(i % 3) + 1} 号传奇`);
+    const avatarWrap = document.createElement('span');
+    avatarWrap.className = 'hero-trigger-avatar';
+    const heroImg = document.createElement('img');
+    heroImg.className = 'hero-trigger-img';
+    avatarWrap.appendChild(heroImg);
+    const heroName = document.createElement('span');
+    heroName.className = 'hero-trigger-name';
+    heroBtn.append(avatarWrap, heroName);
+    heroBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      openLoadoutModal(i);
     });
 
-    const wepSel = document.createElement('select');
-    wepSel.className = 'mini-select wep-select';
-    wepSel.setAttribute('aria-label', `${slot.team === 0 ? '蓝队' : '红队'} ${(i % 3) + 1} 号武器`);
-    fillWeaponSelect(wepSel, slot.weapon);
-    wepSel.addEventListener('change', (e) => {
-      app.squads[i].weapon = e.target.value;
-      e.target.blur();
-      if (app.mode === 'arena') startNewMatch();
+    const wepBtn = document.createElement('button');
+    wepBtn.type = 'button';
+    wepBtn.className = 'weapon-trigger';
+    wepBtn.setAttribute('aria-label', `${slot.team === 0 ? '蓝队' : '红队'} ${(i % 3) + 1} 号武器`);
+    const wepImg = document.createElement('img');
+    wepImg.className = 'weapon-trigger-img';
+    const wepName = document.createElement('span');
+    wepName.className = 'weapon-trigger-name';
+    wepBtn.append(wepImg, wepName);
+    wepBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      openLoadoutModal(i);
     });
 
     const vitals = document.createElement('div');
@@ -483,10 +785,12 @@ function buildSelectors() {
     badgeEl.className = 'ko-badge ready';
     badgeEl.textContent = '就绪';
 
-    row.append(ctrlBtn, swatchEl, heroSel, wepSel, vitals, numEl, badgeEl);
+    row.append(ctrlBtn, heroBtn, wepBtn, vitals, numEl, badgeEl);
     (slot.team === 0 ? blueSquadEl : redSquadEl).appendChild(row);
-    squadRows.push({ row, ctrlBtn, swatchEl, shieldSegs, hpBar, numEl, badgeEl });
+    squadRows.push({ row, ctrlBtn, heroBtn, heroImg, heroName, wepBtn, wepImg, wepName, shieldSegs, hpBar, numEl, badgeEl });
   }
+
+  syncAllLoadoutTriggers();
 }
 
 function clearInputs() {
@@ -564,6 +868,7 @@ function syncModeUI() {
   $('visionFog').setAttribute('aria-pressed', String(app.viewMode === 'p0'));
 
   rangeStrip.hidden = !inRange;
+  rangeWeaponStats.hidden = !inRange;
   arenaStrip.hidden = inRange;
   arenaTransport.hidden = inRange;
   playHud.hidden = !humanActive;
@@ -770,7 +1075,6 @@ function handleMatchOver(state) {
   const s0 = stats[0] || {};
   const s1 = stats[1] || {};
 
-  // Compute KO counts from enemy deaths or tank.kills fallback
   let ko0 = 0;
   let ko1 = 0;
   for (const t of state.tanks) {
@@ -1054,7 +1358,7 @@ function updatePlayHud(tank) {
     const chLeft = typeof ch === 'number' ? ch : (ch?.ticksLeft ?? ch?.remaining ?? 0);
     const chTotal = (typeof ch === 'object' && ch ? (ch.totalTicks ?? ch.total) : null) || info.def.ampChargeTicks || 50;
     const ampTicks = tank.sentinelAmpTicks ?? 0;
-    const ampMax = tank.sentinelAmpMaxTicks || info.def.ampDurationTicks || 800;
+    const ampMax = tank.sentinelAmpMaxTicks || info.def.ampDurationTicks || 2400;
 
     if (ch && chLeft > 0) {
       mechEl.dataset.mech = 'amp-channel';
@@ -1062,7 +1366,8 @@ function updatePlayHud(tank) {
       setWidth(mechFill, (1 - chLeft / Math.max(chTotal, 1)) * 100);
     } else if (ampTicks > 0) {
       mechEl.dataset.mech = 'amp-active';
-      setText(mechLabel, `增幅 ${(ampTicks * dt).toFixed(1)}s`);
+      const ampSec = ampTicks * dt;
+      setText(mechLabel, `增幅 ${ampSec >= 10 ? Math.ceil(ampSec) + 's' : ampSec.toFixed(1) + 's'}`);
       setWidth(mechFill, (ampTicks / Math.max(ampMax, 1)) * 100);
     } else {
       mechEl.dataset.mech = 'amp-idle';
@@ -1132,7 +1437,7 @@ function frame(now) {
   const dt = Math.min((now - app.lastFrameMs) / 1000, 0.1);
   app.lastFrameMs = now;
 
-  if (!app.paused && app.match && !app.match.done) {
+  if (!app.paused && !app.modalOpen && app.match && !app.match.done) {
     const stepDt = RULES.dt || 0.05;
     app.accumulator += dt * app.speedMult;
     let steps = 0;
@@ -1191,6 +1496,7 @@ function wireEvents() {
   $('modeRange').addEventListener('click', (e) => {
     e.currentTarget.blur();
     if (app.mode === 'range') return;
+    closeLoadoutModal();
     app.mode = 'range';
     app.viewMode = 'god';
     app.paused = false;
@@ -1201,28 +1507,38 @@ function wireEvents() {
   $('modeArena').addEventListener('click', (e) => {
     e.currentTarget.blur();
     if (app.mode === 'arena') return;
+    closeLoadoutModal();
     app.mode = 'arena';
     app.paused = false;
     syncPauseUI();
     startNewMatch();
   });
 
-  // Range player pickers
-  $('p0Hero').addEventListener('change', (e) => {
-    app.rangePlayer.hero = e.target.value;
-    setHeroSwatch($('p0HeroSwatch'), e.target.value);
-    e.target.blur();
-    if (isRangeMode()) startNewMatch();
+  // Range Loadout Triggers (open Apex Slanted Legend & Weapon Modal)
+  $('p0HeroBtn').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openLoadoutModal(-1);
+  });
+  $('p0WeaponBtn').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openLoadoutModal(-1);
   });
 
-  $('p0W0').addEventListener('change', (e) => {
-    app.rangePlayer.weapon = e.target.value;
-    e.target.blur();
-    if (isRangeMode()) startNewMatch();
+  // Loadout Modal actions & 3v3 Draft Trigger
+  $('btnArenaDraft').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openLoadoutModal(0);
+  });
+  $('btnLoadoutRandom').addEventListener('click', () => randomizeArenaSquads());
+  $('btnLoadoutDone').addEventListener('click', () => closeLoadoutModal());
+  $('btnLoadoutClose').addEventListener('click', () => closeLoadoutModal());
+  loadoutModal.addEventListener('click', (e) => {
+    if (e.target === loadoutModal) closeLoadoutModal();
   });
 
   // Reset range targets
-  $('btnResetTargets').addEventListener('click', () => {
+  $('btnResetTargets').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     if (app.match && typeof sim.resetTargets === 'function') {
       sim.resetTargets(app.match);
       updateHud();
@@ -1330,6 +1646,7 @@ function wireEvents() {
     slideMode = 'hold';
     slideToggled = false;
     slideObservedActive = false;
+    slideTogglePendingTicks = 0;
     saveKeybinds(keybinds);
     saveSlideMode(slideMode);
     syncSlideModeUI();
@@ -1341,6 +1658,7 @@ function wireEvents() {
     slideMode = 'hold';
     slideToggled = false;
     slideObservedActive = false;
+    slideTogglePendingTicks = 0;
     saveSlideMode(slideMode);
     syncSlideModeUI();
   });
@@ -1349,11 +1667,12 @@ function wireEvents() {
     slideMode = 'toggle';
     slideToggled = false;
     slideObservedActive = false;
+    slideTogglePendingTicks = 0;
     saveSlideMode(slideMode);
     syncSlideModeUI();
   });
 
-  // Pointer Aiming & Firing on Canvas (Range mode)
+  // Pointer Aiming & Firing on Canvas
   canvas.addEventListener('pointermove', (e) => {
     pointer.active = true;
     pointer.clientX = e.clientX;
@@ -1361,7 +1680,7 @@ function wireEvents() {
   });
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || app.modalOpen) return;
     pointer.active = true;
     pointer.clientX = e.clientX;
     pointer.clientY = e.clientY;
@@ -1380,8 +1699,17 @@ function wireEvents() {
     pointer.down = false;
   });
 
-  // Keyboard bindings & Keybind capture
+  // Keyboard bindings, Modal Esc & Keybind capture
   window.addEventListener('keydown', (e) => {
+    // Modal open: Esc closes cleanly, block all combat/Space hotkeys
+    if (app.modalOpen) {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        closeLoadoutModal();
+      }
+      return;
+    }
+
     if (listeningAction) {
       e.preventDefault();
       e.stopPropagation();
@@ -1450,8 +1778,7 @@ function wireEvents() {
       latched.jump = true;
       slideToggled = false;
       slideObservedActive = false;
-    }
-    else if (code === keybinds.tactical) latched.tactical = true;
+    } else if (code === keybinds.tactical) latched.tactical = true;
     else if (code === keybinds.reload) latched.reload = true;
     else if (code === keybinds.chargeWeapon) latched.chargeWeapon = true;
     else if (code === keybinds.healCell) toggleHealIntent('cell');
@@ -1504,7 +1831,7 @@ if (typeof audio.setVolume === 'function') {
 if (volumePct === 0) {
   audio.setMuted(true);
 }
-buildSelectors();
+buildSquadRows();
 buildKeybindDrawer();
 syncSlideModeUI();
 syncPauseUI();

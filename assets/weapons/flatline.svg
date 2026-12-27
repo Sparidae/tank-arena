@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 64" width="160" height="64" role="img" aria-label="VK-47 Flatline">
+  <defs>
+    <linearGradient id="fl-body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f1f5fa"/>
+      <stop offset="52%" stop-color="#cfd9e6"/>
+      <stop offset="100%" stop-color="#8b9ab0"/>
+    </linearGradient>
+    <linearGradient id="fl-dark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#58677d"/>
+      <stop offset="100%" stop-color="#273242"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Long flat upper receiver & carry-sight rail -->
+  <path d="M16 17 L114 17 L118 22 L126 22 L126 27 L114 27 L110 34 L18 34 L14 30 L14 21 Z"
+        fill="url(#fl-body)" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round"/>
+  <!-- Top picatinny rail & iron sight posts -->
+  <path d="M26 17 L30 13 L42 13 L45 17 M102 17 L106 12 L112 12 L113 17"
+        fill="url(#fl-dark)" stroke="#0f172a" stroke-width="1.3" stroke-linejoin="round"/>
+  <rect x="48" y="14.5" width="48" height="2.5" rx="0.8" fill="#475569"/>
+
+  <!-- Barrel & heavy muzzle brake -->
+  <rect x="125" y="21.5" width="20" height="5.5" rx="1" fill="url(#fl-dark)" stroke="#0f172a" stroke-width="1.3"/>
+  <path d="M144 20 L153 20 L155 24 L153 28.5 L144 28.5 Z" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.3" stroke-linejoin="round"/>
+  <line x1="147" y1="21.5" x2="147" y2="27" stroke="#1e293b" stroke-width="1.4"/>
+  <line x1="150.5" y1="21.5" x2="150.5" y2="27" stroke="#1e293b" stroke-width="1.4"/>
+
+  <!-- Ventilated lower handguard -->
+  <path d="M78 28 L124 28 L120 35 L78 35 Z" fill="url(#fl-dark)" stroke="#0f172a" stroke-width="1.3" stroke-linejoin="round"/>
+  <rect x="86" y="30" width="8" height="2.4" rx="1" fill="#1e293b"/>
+  <rect x="98" y="30" width="8" height="2.4" rx="1" fill="#1e293b"/>
+  <rect x="110" y="30" width="7" height="2.4" rx="1" fill="#1e293b"/>
+
+  <!-- Bullpup buttpad & rear body housing -->
+  <path d="M10 19 L17 19 L17 39 L10 38 Z" fill="url(#fl-dark)" stroke="#0f172a" stroke-width="1.4" stroke-linejoin="round"/>
+
+  <!-- Iconic bullpup curved heavy magazine behind grip -->
+  <path d="M27 34 L43 34 L40 53 L28 55 L25 51 Z"
+        fill="url(#fl-dark)" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round"/>
+  <line x1="31" y1="38" x2="39" y2="38" stroke="#94a3b8" stroke-width="1.2"/>
+  <line x1="30" y1="44" x2="38" y2="44" stroke="#94a3b8" stroke-width="1.2"/>
+
+  <!-- Forward pistol grip & trigger guard -->
+  <path d="M59 34 L72 34 L67 51 L56 50 Z" fill="url(#fl-dark)" stroke="#0f172a" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M70 34 L82 34 L80 41 L69 41 Z" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-linejoin="round"/>
+
+  <!-- Signature Flatline cyan receiver stripe & sight glow -->
+  <rect x="24" y="22.5" width="46" height="3.2" rx="1" fill="#38bdf8"/>
+  <rect x="75" y="22.5" width="22" height="3.2" rx="1" fill="#38bdf8" opacity="0.75"/>
+  <rect x="108" y="13.2" width="2.8" height="2" rx="0.6" fill="#38bdf8"/>
+  <rect x="50" y="27" width="16" height="4" rx="1" fill="#1e293b"/>
+</svg>

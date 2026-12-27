@@ -73,7 +73,7 @@ export const DEFAULT_RULES = deepFreeze({
   healScale: 1.0,
   vision: {
     fovDeg: 115,
-    maxRange: 880,
+    maxRange: Infinity,
     soundFireRange: 820,
     soundSprintRange: 210,
     soundSlideRange: 290,

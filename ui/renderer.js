@@ -134,7 +134,7 @@ function getFovParams(state) {
   const vision = state?.rules?.vision;
   return {
     fovDeg: vision?.fovDeg ?? 115,
-    maxRange: vision?.maxRange ?? 880,
+    maxRange: vision?.maxRange ?? Infinity,
   };
 }
 
@@ -2861,8 +2861,9 @@ export function createRenderer(canvas) {
     const walls = state.map.walls || [];
     const smokeFields = getSmokeFields(state);
     const { fovDeg, maxRange } = getFovParams(state);
+    const bounds = { width: mapW, height: mapH };
 
-    // Precompute clipped FOV polygons when needed
+    // Precompute clipped FOV polygons when needed (infinite range clipped cleanly by walls, smoke & arena bounds)
     const fovPolys = [];
     const teamFovPolys = [];
     if (fogActive && state.tanks) {
@@ -2871,7 +2872,7 @@ export function createRenderer(canvas) {
         const isFriendly = getTeam(t) === viewTeam;
         const needPoly = (viewMode === 'god' && showFov) || (viewMode === 'p0' && isFriendly);
         if (needPoly && t?.alive) {
-          const raw = computeFovPolygon(t.x, t.y, t.angle ?? 0, fovDeg, maxRange, walls, smokeFields, 72);
+          const raw = computeFovPolygon(t.x, t.y, t.angle ?? 0, fovDeg, maxRange, walls, smokeFields, 120, bounds);
           const poly = ensureClosedFovPoly(t.x, t.y, raw);
           fovPolys[i] = poly;
           if (isFriendly) teamFovPolys.push(poly);

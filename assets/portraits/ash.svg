@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Ash">
+  <defs>
+    <linearGradient id="as-hood" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#19667a"/>
+      <stop offset="48%" stop-color="#0d3544"/>
+      <stop offset="100%" stop-color="#061922"/>
+    </linearGradient>
+    <linearGradient id="as-mask" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="60%" stop-color="#e5eef5"/>
+      <stop offset="100%" stop-color="#b4c5d4"/>
+    </linearGradient>
+    <linearGradient id="as-steel" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="50%" stop-color="#475569"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <radialGradient id="as-eye" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="45%" stop-color="#22d3ee" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Armored simulacrum shoulders & high cowl -->
+  <path d="M12 128 L22 92 C28 81, 40 76, 52 74 L76 74 C88 76, 100 81, 106 92 L116 128 Z"
+        fill="url(#as-hood)" stroke="#05131a" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Angular shoulder armor plates -->
+  <path d="M16 114 L26 88 L48 82 L44 102 L18 124 Z" fill="url(#as-steel)" stroke="#22d3ee" stroke-width="1.4"/>
+  <path d="M112 114 L102 88 L80 82 L84 102 L110 124 Z" fill="url(#as-steel)" stroke="#22d3ee" stroke-width="1.4"/>
+  <!-- Cyan collar circuit accents -->
+  <path d="M36 96 L52 110 L64 106 L76 110 L92 96" fill="none" stroke="#67e8f9" stroke-width="2" stroke-linejoin="round" opacity="0.85"/>
+
+  <!-- Sleek dark-cyan pointed hood -->
+  <path d="M24 88 C20 50, 34 15, 64 10 C94 15, 108 50, 104 88 L90 98 L38 98 Z"
+        fill="url(#as-hood)" stroke="#041118" stroke-width="2.6" stroke-linejoin="round"/>
+  <!-- Sharp cyan edge highlight on hood -->
+  <path d="M30 62 C30 32, 44 16, 64 13 C84 16, 98 32, 98 62"
+        fill="none" stroke="#67e8f9" stroke-width="2.2" stroke-linecap="round" opacity="0.8"/>
+
+  <!-- Deep dark robotic inner cranium shadow -->
+  <path d="M36 82 C34 46, 44 24, 64 22 C84 24, 94 46, 92 82 Z" fill="#071219"/>
+
+  <!-- Exposed dark metallic temple & mechanical jaw -->
+  <path d="M44 74 L52 94 L64 98 L76 94 L84 74 Z" fill="url(#as-steel)" stroke="#09131c" stroke-width="1.8"/>
+  <line x1="56" y1="84" x2="72" y2="84" stroke="#67e8f9" stroke-width="1.6"/>
+  <line x1="59" y1="90" x2="69" y2="90" stroke="#94a3b8" stroke-width="1.4"/>
+
+  <!-- Iconic white cracked porcelain simulacrum faceplate -->
+  <path d="M42 42 C43 29, 52 24, 64 24 C76 24, 85 29, 86 42 L84 68 C82 78, 72 85, 64 87 C56 85, 46 78, 44 68 Z"
+        fill="url(#as-mask)" stroke="#0b1822" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- Cheekbone shading -->
+  <path d="M44 64 L54 74 L64 85 L52 80 Z" fill="#9fb2c4" opacity="0.55"/>
+  <path d="M84 64 L74 74 L64 85 L76 80 Z" fill="#9fb2c4" opacity="0.55"/>
+
+  <!-- Sharp iconic dark porcelain cracks on faceplate -->
+  <path d="M74 26 L70 38 L75 45 L72 52" fill="none" stroke="#1e293b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M48 63 L55 68 L53 76 L58 82" fill="none" stroke="#1e293b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M78 65 L72 71 L74 78" fill="none" stroke="#334155" stroke-width="1.4" stroke-linecap="round"/>
+
+  <!-- Recessed dark visor eye sockets -->
+  <path d="M46 49 L60 51 L58 58 L47 56 Z" fill="#07131c"/>
+  <path d="M82 49 L68 51 L70 58 L81 56 Z" fill="#07131c"/>
+
+  <!-- Piercing glowing electric-cyan eye slits -->
+  <ellipse cx="53" cy="53.5" rx="9" ry="5" fill="url(#as-eye)"/>
+  <ellipse cx="75" cy="53.5" rx="9" ry="5" fill="url(#as-eye)"/>
+  <polygon points="47.5,52.5 58.5,53.2 57.5,55.8 48.5,55" fill="#ecfeff"/>
+  <polygon points="80.5,52.5 69.5,53.2 70.5,55.8 79.5,55" fill="#ecfeff"/>
+
+  <!-- Subtle nose ridge & stoic simulacrum lip line -->
+  <path d="M64 49 L62.5 64 L65.5 64 Z" fill="#9fb2c4"/>
+  <path d="M56 73 Q64 75.5 72 73" fill="none" stroke="#334155" stroke-width="1.8" stroke-linecap="round"/>
+
+  <!-- High armored neck collar & glowing chest core -->
+  <path d="M42 92 L64 106 L86 92 L92 104 L64 120 L36 104 Z" fill="#0d2633" stroke="#22d3ee" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="64,109 70,115 64,121 58,115" fill="#cffafe" stroke="#06b6d4" stroke-width="1.8"/>
+</svg>

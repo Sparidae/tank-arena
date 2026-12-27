@@ -143,7 +143,7 @@ function createTank(index, team, cfg, spawn, rules, flags) {
     choke: 0,
     ampChannel: null,
     sentinelAmpTicks: 0,
-    sentinelAmpMaxTicks: WEAPONS.sentinel?.ampDurationTicks ?? 800,
+    sentinelAmpMaxTicks: WEAPONS.sentinel?.ampDurationTicks ?? 2400,
     wasChargeWeapon: false,
     spin: 0,
     currentRpm: wCfg0.rpm ?? 600,
@@ -607,7 +607,7 @@ function stepTankActionsAndMovement(state, tank, act) {
     tank.healProgress = 0;
   }
 
-  // Sentinel Shield-Cell Amp channel
+  // Sentinel Shield-Cell Amp channel (allowed even at ammo === 0 / interrupts reload; auto-reloads mag on finish)
   const wantsCharge = !!action.chargeWeapon;
   if (wCfg.id === 'sentinel') {
     if (
@@ -618,7 +618,6 @@ function stepTankActionsAndMovement(state, tank, act) {
         tank.heal ||
         tank.phased ||
         tank.tactical.phase === 'windup' ||
-        tank.reloadTicks > 0 ||
         tank.swapTicks > 0)
     ) {
       tank.ampChannel = null;
@@ -632,12 +631,13 @@ function stepTankActionsAndMovement(state, tank, act) {
       !tank.heal &&
       !tank.phased &&
       tank.tactical.phase !== 'windup' &&
-      tank.reloadTicks === 0 &&
       tank.swapTicks === 0 &&
       tank.supplies.cell >= cellCost
     ) {
       const total = wCfg.ampChargeTicks ?? 50;
       tank.ampChannel = { ticksLeft: total, totalTicks: total };
+      tank.reloadTicks = 0;
+      tank.reloadTotalTicks = 0;
       addSound(state, tank.index, tank.team, 'heal', tank.x, tank.y, rules.vision.soundHealRange);
     }
     if (tank.ampChannel) {
@@ -647,8 +647,13 @@ function stepTankActionsAndMovement(state, tank, act) {
       }
       if (tank.ampChannel.ticksLeft <= 0) {
         tank.supplies.cell = Math.max(0, tank.supplies.cell - cellCost);
-        tank.sentinelAmpMaxTicks = wCfg.ampDurationTicks ?? 800;
+        tank.sentinelAmpMaxTicks = wCfg.ampDurationTicks ?? 2400;
         tank.sentinelAmpTicks = tank.sentinelAmpMaxTicks;
+        if (wCfg.ampReloadsMag) {
+          activeSlot.ammo = wCfg.magSize;
+          tank.reloadTicks = 0;
+          tank.reloadTotalTicks = 0;
+        }
         tank.ampChannel = null;
         state.events.push({
           kind: 'ampReady',
@@ -1334,7 +1339,7 @@ function fireWeapon(state, tank, slot, wCfg) {
   const baseDamage = isSentinelAmp ? (wCfg.ampedDamage ?? 88) : wCfg.damage;
   const bulletColor = isSentinelAmp ? (wCfg.ampedColor ?? '#38e8ff') : wCfg.color;
   if (isSentinelAmp) {
-    tank.sentinelAmpTicks = Math.max(0, tank.sentinelAmpTicks - (wCfg.ampDrainPerShotTicks ?? 140));
+    tank.sentinelAmpTicks = Math.max(0, tank.sentinelAmpTicks - (wCfg.ampDrainPerShotTicks ?? 300));
   }
 
   const cos = Math.cos(tank.angle);

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Bloodhound">
+  <defs>
+    <linearGradient id="bh-hat" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#64748b"/>
+      <stop offset="48%" stop-color="#334155"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="bh-cowl" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5c161e"/>
+      <stop offset="55%" stop-color="#2e0d14"/>
+      <stop offset="100%" stop-color="#14070b"/>
+    </linearGradient>
+    <radialGradient id="bh-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="35%" stop-color="#ff4d4d"/>
+      <stop offset="72%" stop-color="#ef4444" stop-opacity="0.7"/>
+      <stop offset="100%" stop-color="#ef4444" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Layered dark hunter cloak & fur-trimmed shoulders -->
+  <path d="M10 128 L20 92 C26 80, 40 74, 52 74 L76 74 C88 74, 102 80, 108 92 L118 128 Z"
+        fill="url(#bh-cowl)" stroke="#0a0406" stroke-width="2.6" stroke-linejoin="round"/>
+  <!-- Armored hunter shoulder straps & red rune accent -->
+  <path d="M22 96 L48 84 L54 128 L16 128 Z" fill="#1e293b" stroke="#ef4444" stroke-width="1.5"/>
+  <path d="M106 96 L80 84 L74 128 L112 128 Z" fill="#1e293b" stroke="#ef4444" stroke-width="1.5"/>
+  <path d="M40 94 L64 114 L88 94" fill="none" stroke="#fca5a5" stroke-width="2.2" stroke-linejoin="round" opacity="0.75"/>
+
+  <!-- High dark raven cowl wrapping lower head -->
+  <path d="M32 76 C30 56, 38 42, 64 42 C90 42, 98 56, 96 76 L92 98 C76 106, 52 106, 36 98 Z"
+        fill="#1a1216" stroke="#080406" stroke-width="2.4"/>
+
+  <!-- Iconic wide-brim angled hunter helmet/hat -->
+  <path d="M34 40 C36 20, 48 12, 64 12 C80 12, 92 20, 94 40 Z"
+        fill="url(#bh-hat)" stroke="#090d14" stroke-width="2.4"/>
+  <!-- Wide angled rim -->
+  <path d="M10 43 C24 34, 104 34, 118 43 C106 50, 86 52, 64 52 C42 52, 22 50, 10 43 Z"
+        fill="url(#bh-hat)" stroke="#090d14" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Crisp crimson rim accent strip on hat -->
+  <path d="M26 42 C46 37, 82 37, 102 42" fill="none" stroke="#ef4444" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M44 26 C52 18, 76 18, 84 26" fill="none" stroke="#cbd5e1" stroke-width="1.8" opacity="0.65"/>
+
+  <!-- Metallic respirator mask & dual side canister filters -->
+  <path d="M44 62 L84 62 L78 88 C72 94, 56 94, 50 88 Z"
+        fill="#27303f" stroke="#0a0e14" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- Side respirator canisters -->
+  <rect x="34" y="66" width="12" height="15" rx="3" fill="#475569" stroke="#0f172a" stroke-width="1.8"/>
+  <rect x="82" y="66" width="12" height="15" rx="3" fill="#475569" stroke="#0f172a" stroke-width="1.8"/>
+  <line x1="37" y1="71" x2="43" y2="71" stroke="#fca5a5" stroke-width="1.5"/>
+  <line x1="85" y1="71" x2="91" y2="71" stroke="#fca5a5" stroke-width="1.5"/>
+  <!-- Center breather grille -->
+  <polygon points="56,70 72,70 69,86 59,86" fill="#0f172a" stroke="#94a3b8" stroke-width="1.3"/>
+  <line x1="59" y1="75" x2="69" y2="75" stroke="#ef4444" stroke-width="1.8"/>
+  <line x1="60" y1="80" x2="68" y2="80" stroke="#94a3b8" stroke-width="1.5"/>
+
+  <!-- Unmistakable glowing crimson circular hunter goggles -->
+  <circle cx="51" cy="56" r="14" fill="url(#bh-glow)"/>
+  <circle cx="77" cy="56" r="14" fill="url(#bh-glow)"/>
+  <circle cx="51" cy="56" r="9.5" fill="#111827" stroke="#94a3b8" stroke-width="2.2"/>
+  <circle cx="77" cy="56" r="9.5" fill="#111827" stroke="#94a3b8" stroke-width="2.2"/>
+  <circle cx="51" cy="56" r="6.8" fill="#ef4444"/>
+  <circle cx="77" cy="56" r="6.8" fill="#ef4444"/>
+  <!-- Piercing white-red sonar eye core -->
+  <circle cx="51" cy="56" r="3.4" fill="#fee2e2"/>
+  <circle cx="77" cy="56" r="3.4" fill="#fee2e2"/>
+  <!-- Bridge connecting goggles -->
+  <rect x="60" y="53" width="8" height="5" rx="1.5" fill="#475569" stroke="#0f172a" stroke-width="1.2"/>
+</svg>

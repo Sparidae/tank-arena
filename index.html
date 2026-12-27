@@ -7,6 +7,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 22'%3E%3Cpath fill='%23ffcf45' d='M0 10h3V7h4V3h3V1h7v2h2v2h9v4h-9v1h3v2h3v6h-2v2H3v-2H1v-5H0z'/%3E%3Cpath fill='%23101319' d='M4 14h18v3H4zM11 5h4v2h-4z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./ui/apex-hud.css">
+  <link rel="stylesheet" href="./ui/loadout-picker.css">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -56,69 +57,86 @@
 
   <div class="workspace" id="workspace">
     <main class="stage-col">
-      <!-- Mode 1: Hand-Play Firing Range Top Strip -->
-      <section class="combat-strip is-range" id="rangeStrip" aria-label="靶场状态">
-        <div class="side-card blue">
-          <div class="side-controls">
-            <i class="hero-swatch" id="p0HeroSwatch" aria-hidden="true"></i>
-            <select id="p0Hero" class="mini-select hero-select" aria-label="英雄"></select>
-            <select id="p0W0" class="mini-select wep-select" aria-label="武器"></select>
-          </div>
-          <div class="side-telemetry">
-            <div class="vitals-stack">
-              <div class="shield-segs" id="p0ShieldSegs" style="--cells:3">
-                <span class="seg-bar"><i></i></span>
-                <span class="seg-bar"><i></i></span>
-                <span class="seg-bar"><i></i></span>
+      <div class="top-strips">
+        <!-- Mode 1: Hand-Play Firing Range Top Strip -->
+        <section class="combat-strip is-range" id="rangeStrip" aria-label="靶场状态">
+          <div class="side-card blue">
+            <div class="side-controls">
+              <button type="button" id="p0HeroBtn" class="hero-trigger" aria-label="切换传奇">
+                <span class="hero-trigger-avatar"><img class="hero-trigger-img" id="p0HeroImg" src="./assets/portraits/wraith.svg" alt="恶灵"></span>
+                <span class="hero-trigger-name" id="p0HeroName">恶灵</span>
+              </button>
+              <button type="button" id="p0WeaponBtn" class="weapon-trigger" aria-label="切换武器">
+                <img class="weapon-trigger-img" id="p0WeaponImg" src="./assets/weapons/flatline.svg" alt="平行步枪">
+                <span class="weapon-trigger-name" id="p0WeaponName">平行步枪</span>
+              </button>
+            </div>
+            <div class="side-telemetry">
+              <div class="vitals-stack">
+                <div class="shield-segs" id="p0ShieldSegs" style="--cells:3">
+                  <span class="seg-bar"><i></i></span>
+                  <span class="seg-bar"><i></i></span>
+                  <span class="seg-bar"><i></i></span>
+                </div>
+                <div class="hp-track"><i id="p0HpBar"></i></div>
               </div>
-              <div class="hp-track"><i id="p0HpBar"></i></div>
+              <span class="vitals-num" id="p0VitalsNum">75+100</span>
+              <span class="state-badge" id="p0State">WALK</span>
+              <span class="tac-pill" id="p0Tac">Q 就绪</span>
+              <div class="supply-pills" id="p0Supplies">
+                <span data-k="battery">大电×1</span>
+                <span data-k="cell">小电×6</span>
+                <span data-k="medkit">大血×1</span>
+              </div>
             </div>
-            <span class="vitals-num" id="p0VitalsNum">75+100</span>
-            <span class="state-badge" id="p0State">WALK</span>
-            <span class="tac-pill" id="p0Tac">Q 就绪</span>
-            <div class="supply-pills" id="p0Supplies">
-              <span data-k="battery">大电×1</span>
-              <span data-k="cell">小电×6</span>
-              <span data-k="medkit">大血×1</span>
+          </div>
+
+          <div class="range-card" id="rangeCard">
+            <div class="range-metrics">
+              <div class="range-metric"><span>命中</span><b id="rngHits">0/0</b></div>
+              <div class="range-metric"><span>击倒</span><b id="rngKills">0</b></div>
+              <div class="range-metric"><span>总伤</span><b id="rngDmg">0</b></div>
+              <div class="range-metric"><span>上次 TTK</span><b id="rngTtk">--</b></div>
+            </div>
+            <button id="btnResetTargets" type="button" class="mini-btn range-reset-btn">重置靶子</button>
+          </div>
+        </section>
+
+        <!-- Range-Only Active Weapon Numeric Spec Strip -->
+        <section class="weapon-spec-strip" id="rangeWeaponStats" aria-label="当前武器数值">
+          <div class="wspec-chip"><span>伤害</span><b id="wSpecDmg">20</b></div>
+          <div class="wspec-chip"><span>射速</span><b id="wSpecRpm">600 RPM</b></div>
+          <div class="wspec-chip"><span>弹速</span><b id="wSpecVel">1120 px/s</b></div>
+          <div class="wspec-chip"><span>弹匣 / 换弹</span><b id="wSpecMag">20发 · 1.2s / 2.4s</b></div>
+          <div class="wspec-chip"><span>开火移速</span><b id="wSpecMove">87 px/s (50%)</b></div>
+          <div class="wspec-chip mech"><span>机制</span><b id="wSpecMech">确定性横摆后坐力</b></div>
+        </section>
+
+        <!-- Mode 2: 3v3 Arenas Dual-Squad Top Strip -->
+        <section class="squad-strip" id="arenaStrip" hidden aria-label="3v3 双方阵容">
+          <div class="squad-card blue" id="blueSquad"></div>
+
+          <div class="match-center" id="matchCenter">
+            <div class="score-row">
+              <b class="score-val blue" id="scoreBlue">0</b>
+              <b class="clock-val" id="matchClock">02:30</b>
+              <b class="score-val red" id="scoreRed">0</b>
+            </div>
+            <div class="center-meta">
+              <span class="alive-count blue" id="aliveBlue">3</span>
+              <span class="ring-badge" id="ringBadge">R1</span>
+              <span class="alive-count red" id="aliveRed">3</span>
             </div>
           </div>
-        </div>
 
-        <div class="range-card" id="rangeCard">
-          <div class="range-metrics">
-            <div class="range-metric"><span>命中</span><b id="rngHits">0/0</b></div>
-            <div class="range-metric"><span>击倒</span><b id="rngKills">0</b></div>
-            <div class="range-metric"><span>总伤</span><b id="rngDmg">0</b></div>
-            <div class="range-metric"><span>上次 TTK</span><b id="rngTtk">--</b></div>
-          </div>
-          <button id="btnResetTargets" type="button" class="mini-btn range-reset-btn">重置靶子</button>
-        </div>
-      </section>
-
-      <!-- Mode 2: 3v3 Arenas Dual-Squad Top Strip -->
-      <section class="squad-strip" id="arenaStrip" hidden aria-label="3v3 双方阵容">
-        <div class="squad-card blue" id="blueSquad"></div>
-
-        <div class="match-center" id="matchCenter">
-          <div class="score-row">
-            <b class="score-val blue" id="scoreBlue">0</b>
-            <b class="clock-val" id="matchClock">02:30</b>
-            <b class="score-val red" id="scoreRed">0</b>
-          </div>
-          <div class="center-meta">
-            <span class="alive-count blue" id="aliveBlue">3</span>
-            <span class="ring-badge" id="ringBadge">R1</span>
-            <span class="alive-count red" id="aliveRed">3</span>
-          </div>
-        </div>
-
-        <div class="squad-card red" id="redSquad"></div>
-      </section>
+          <div class="squad-card red" id="redSquad"></div>
+        </section>
+      </div>
 
       <div class="arena-wrap" id="arenaWrap">
         <canvas id="arena"></canvas>
 
-        <!-- Play Mode Bottom-Center Apex HUD (Range Mode) -->
+        <!-- Play Mode Bottom-Center Apex HUD -->
         <div class="apex-hud" id="playHud">
           <div class="hud-panel hud-vitals">
             <div class="hud-vitals-top">
@@ -206,6 +224,7 @@
             <svg><use href="#i-reset"/></svg><span>重置</span>
           </button>
           <button id="btnSpeed" type="button" class="pill-btn speed-btn" title="倍速">1×</button>
+          <button id="btnArenaDraft" type="button" class="arena-draft-btn">配置阵容</button>
         </div>
 
         <div class="keybar-wrap" id="keybarWrap">
@@ -238,6 +257,33 @@
         <div class="keybind-list" id="keybindList"></div>
       </div>
     </aside>
+  </div>
+
+  <!-- Apex Slanted Legend & Weapon Select Modal -->
+  <div class="loadout-backdrop" id="loadoutModal" hidden role="dialog" aria-modal="true" aria-label="选择传奇与武器">
+    <div class="loadout-modal">
+      <div class="loadout-head">
+        <h2 class="loadout-title" id="loadoutModalTitle">APEX <b>配置选择</b></h2>
+        <div class="loadout-actions">
+          <button id="btnLoadoutRandom" type="button" class="loadout-random-btn" hidden>一键随机</button>
+          <button id="btnLoadoutDone" type="button" class="loadout-done-btn">完成</button>
+          <button id="btnLoadoutClose" type="button" class="loadout-close" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+        </div>
+      </div>
+
+      <div class="squad-board" id="loadoutSquadBoard" hidden></div>
+
+      <div class="picker-section">
+        <div class="picker-section-title">传奇 LEGEND</div>
+        <div class="legend-grid" id="loadoutLegendGrid"></div>
+        <div class="legend-detail" id="loadoutLegendDetail"></div>
+      </div>
+
+      <div class="picker-section">
+        <div class="picker-section-title">武器 WEAPON</div>
+        <div class="weapon-grid" id="loadoutWeaponGrid"></div>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="./app.js"></script>

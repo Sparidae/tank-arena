@@ -253,13 +253,44 @@ export function segmentSegmentHit(x1, y1, x2, y2, x3, y3, x4, y4) {
 }
 
 const SMOKE_INNER_VISIBILITY = 48;
+const INFINITE_RAY_FALLBACK = 4000;
 
-export function raycast(ox, oy, angle, maxDist, walls = [], smokeFields = []) {
+function rayBoundsDist(ox, oy, cos, sin, bounds) {
+  let best = Infinity;
+  if (Math.abs(cos) > 1e-9) {
+    const tx = cos > 0 ? (bounds.width - ox) / cos : -ox / cos;
+    if (tx >= 0 && tx < best) best = tx;
+  }
+  if (Math.abs(sin) > 1e-9) {
+    const ty = sin > 0 ? (bounds.height - oy) / sin : -oy / sin;
+    if (ty >= 0 && ty < best) best = ty;
+  }
+  return Number.isFinite(best) ? best : INFINITE_RAY_FALLBACK;
+}
+
+export function raycast(ox, oy, angle, maxDist, walls = [], smokeFields = [], bounds = null) {
   const cos = Math.cos(angle);
   const sin = Math.sin(angle);
   let bestT = 1;
   let hit = false;
-  let effectiveMax = maxDist;
+  let effectiveMax;
+
+  if (bounds && bounds.width > 0 && bounds.height > 0) {
+    const bDist = rayBoundsDist(ox, oy, cos, sin, bounds);
+    if (Number.isFinite(maxDist)) {
+      if (bDist < maxDist) {
+        effectiveMax = bDist;
+        hit = true;
+      } else {
+        effectiveMax = maxDist;
+      }
+    } else {
+      effectiveMax = bDist;
+      hit = true;
+    }
+  } else {
+    effectiveMax = Number.isFinite(maxDist) ? maxDist : INFINITE_RAY_FALLBACK;
+  }
 
   // If standing inside smoke, visibility is severely shortened.
   if (smokeFields && smokeFields.length > 0) {
@@ -338,7 +369,9 @@ export function isInFov(originX, originY, originAngle, targetX, targetY, fovDeg,
   const dx = targetX - originX;
   const dy = targetY - originY;
   const d2 = dx * dx + dy * dy;
-  if (d2 > maxRange * maxRange) return false;
+  if (maxRange !== undefined && maxRange !== null && Number.isFinite(maxRange)) {
+    if (d2 > maxRange * maxRange) return false;
+  }
   if (d2 < 1e-6) return true;
   if (fovDeg >= 360) return true;
   const halfRad = ((fovDeg * Math.PI) / 180) * 0.5;
@@ -354,7 +387,8 @@ export function computeFovPolygon(
   maxRange,
   walls = [],
   smokeFields = [],
-  rays = 72
+  rays = 72,
+  bounds = null
 ) {
   const pts = [];
   const fullCircle = fovDeg >= 359.9;
@@ -370,7 +404,7 @@ export function computeFovPolygon(
   for (let i = 0; i <= steps; i++) {
     if (fullCircle && i === steps) break;
     const a = start + (span * i) / steps;
-    const hit = raycast(ox, oy, a, maxRange, walls, smokeFields);
+    const hit = raycast(ox, oy, a, maxRange, walls, smokeFields, bounds);
     pts.push({ x: hit.x, y: hit.y });
   }
   return pts;
