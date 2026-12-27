@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Shield Battery">
+  <defs>
+    <linearGradient id="sb-titanium" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#19222f"/>
+      <stop offset="22%" stop-color="#3f5069"/>
+      <stop offset="50%" stop-color="#283547"/>
+      <stop offset="78%" stop-color="#17202c"/>
+      <stop offset="100%" stop-color="#3b4c63"/>
+    </linearGradient>
+    <linearGradient id="sb-cap" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#253142"/>
+      <stop offset="28%" stop-color="#6b83a3"/>
+      <stop offset="58%" stop-color="#3d4f68"/>
+      <stop offset="100%" stop-color="#1b2432"/>
+    </linearGradient>
+    <linearGradient id="sb-grip" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#647c9b"/>
+      <stop offset="45%" stop-color="#334359"/>
+      <stop offset="100%" stop-color="#1a2433"/>
+    </linearGradient>
+    <linearGradient id="sb-core" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1167cf"/>
+      <stop offset="22%" stop-color="#1d8cf8"/>
+      <stop offset="50%" stop-color="#c8f3ff"/>
+      <stop offset="78%" stop-color="#1d8cf8"/>
+      <stop offset="100%" stop-color="#0d52ad"/>
+    </linearGradient>
+    <radialGradient id="sb-halo" cx="50%" cy="52%" r="50%">
+      <stop offset="0%" stop-color="#6cd4ff" stop-opacity="0.65"/>
+      <stop offset="55%" stop-color="#1d8cf8" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#1d8cf8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Heavy electric reactor halo -->
+  <ellipse cx="32" cy="34" rx="28" ry="27" fill="url(#sb-halo)"/>
+
+  <!-- Left & Right heavy side armored brackets / grips -->
+  <path d="M13 18h5v29h-5l-3.5-4.5V22.5z" fill="url(#sb-grip)" stroke="#7c96b8" stroke-width="1.1" stroke-linejoin="round"/>
+  <path d="M51 18h-5v29h5l3.5-4.5V22.5z" fill="url(#sb-grip)" stroke="#7c96b8" stroke-width="1.1" stroke-linejoin="round"/>
+  <!-- Grip cooling slots -->
+  <rect x="11.5" y="25" width="2.2" height="15" rx="1" fill="#121a26"/>
+  <rect x="50.3" y="25" width="2.2" height="15" rx="1" fill="#121a26"/>
+  <rect x="12" y="27" width="1.2" height="11" rx="0.6" fill="#38b6ff" opacity="0.8"/>
+  <rect x="50.8" y="27" width="1.2" height="11" rx="0.6" fill="#38b6ff" opacity="0.8"/>
+
+  <!-- Top heavy cap & crown actuator -->
+  <path d="M22 7h20l3 5H19z" fill="url(#sb-cap)" stroke="#8aa6c8" stroke-width="1" stroke-linejoin="round"/>
+  <!-- Top indicator LED -->
+  <rect x="27" y="8.6" width="10" height="2.2" rx="1.1" fill="#8be4ff"/>
+  <rect x="29.5" y="9" width="5" height="1.4" rx="0.7" fill="#ffffff"/>
+
+  <!-- Main wide dark-titanium battery chassis -->
+  <path d="M18 12h28l2.5 3.5v34L46 53H18l-2.5-3.5v-34z" fill="url(#sb-titanium)" stroke="#7b96b8" stroke-width="1.2" stroke-linejoin="round"/>
+
+  <!-- Top armored collar & beveled seam -->
+  <path d="M16.5 15.5h31v5h-31z" fill="url(#sb-cap)"/>
+  <line x1="18" y1="15.8" x2="46" y2="15.8" stroke="#a6c0de" stroke-width="1" stroke-opacity="0.75"/>
+  <rect x="16" y="19.5" width="32" height="2.4" fill="#111822"/>
+
+  <!-- Deep reactor housing window -->
+  <rect x="18.5" y="22" width="27" height="24.5" rx="2" fill="#0c1522"/>
+
+  <!-- Multi-cell glowing electric-blue reactor bars (3 stacked heavy cells) -->
+  <rect x="20.2" y="23.3" width="23.6" height="6.4" rx="1.5" fill="url(#sb-core)"/>
+  <rect x="20.2" y="31.1" width="23.6" height="6.4" rx="1.5" fill="url(#sb-core)"/>
+  <rect x="20.2" y="38.9" width="23.6" height="6.4" rx="1.5" fill="url(#sb-core)"/>
+
+  <!-- Inner high-energy white-cyan specular bands -->
+  <rect x="24" y="24.4" width="16" height="1.5" rx="0.75" fill="#e6fbff" opacity="0.88"/>
+  <rect x="24" y="32.2" width="16" height="1.5" rx="0.75" fill="#e6fbff" opacity="0.88"/>
+  <rect x="24" y="40.0" width="16" height="1.5" rx="0.75" fill="#e6fbff" opacity="0.88"/>
+
+  <!-- Ribbed titanium frame dividers -->
+  <rect x="17" y="29.7" width="30" height="1.4" fill="#202c3d"/>
+  <rect x="17" y="37.5" width="30" height="1.4" fill="#202c3d"/>
+
+  <!-- Subtle high-voltage shield bolt silhouette in center core -->
+  <path d="M33.8 24.4l-5.8 9.6h4.2l-2 9.4 6.2-10.2h-4.3z" fill="#ffffff" fill-opacity="0.92" stroke="#0d4b9c" stroke-width="0.9" stroke-linejoin="round"/>
+
+  <!-- Bottom heavy reinforced titanium base -->
+  <rect x="16" y="46.5" width="32" height="2.3" fill="#111822"/>
+  <path d="M16.5 48.8h31v2.6L45 55H19l-2.5-3.6z" fill="url(#sb-cap)" stroke="#6c85a6" stroke-width="0.9" stroke-linejoin="round"/>
+  <!-- Base tactical accent notches -->
+  <rect x="22" y="51" width="5" height="2" rx="0.6" fill="#121a26"/>
+  <rect x="37" y="51" width="5" height="2" rx="0.6" fill="#121a26"/>
+  <rect x="29.5" y="51" width="5" height="2" rx="0.6" fill="#6cd4ff"/>
+</svg>

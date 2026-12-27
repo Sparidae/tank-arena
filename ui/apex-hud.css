@@ -1,0 +1,414 @@
+/* Apex Tanks · S3 v0.4 — Authentic Apex Legends Slanted-Parallelogram HUD & Consumable Tiles
+ * Loaded AFTER style.css in s3/index.html.
+ */
+
+/* ==========================================================================
+   1. Shared Slanted-Parallelogram Armor Cells & Health Bar (-22deg Apex Slant)
+   Applies across:
+   - Bottom-center .apex-hud (#playHud)
+   - Top Range player card (.side-card .vitals-stack)
+   - 3v3 Squad mini strip (.squad-card .squad-vitals)
+   ========================================================================== */
+
+.vitals-stack,
+.squad-vitals,
+.hud-vitals {
+  overflow: visible;
+}
+
+/* Shield cell row container (horizontal padding prevents -22deg corner clipping) */
+.shield-segs,
+.shield-bars {
+  display: grid;
+  grid-template-columns: repeat(var(--cells, 3), 1fr);
+  gap: 4px;
+  padding-inline: 4px;
+  overflow: visible;
+}
+
+/* Individual slanted parallelogram armor cell */
+.seg-bar,
+.shield-seg {
+  position: relative;
+  height: 100%;
+  background: rgba(12, 18, 28, 0.88);
+  border: 1px solid #2b3d54;
+  border-radius: 1px;
+  transform: skewX(-22deg);
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.72);
+}
+
+/* Level-2 Blue Armor luminous fill */
+.seg-bar > i,
+.shield-seg > i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(180deg, #9be7ff 0%, #3aaeff 32%, #1a76e8 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.62),
+    inset 0 -1px 0 rgba(10, 48, 118, 0.55),
+    0 0 8px rgba(58, 174, 255, 0.45);
+  transition: width 60ms linear;
+}
+
+/* Luminous cyan border & outer glow on charged blue armor cells */
+.seg-bar:has(> i:not([style*="width: 0%"]):not([style*="width: 0.0%"])),
+.shield-seg:has(> i:not([style*="width: 0%"]):not([style*="width: 0.0%"])) {
+  border-color: rgba(94, 196, 255, 0.72);
+  box-shadow:
+    0 0 8px rgba(58, 174, 255, 0.45),
+    inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* Level-1 White Armor variant */
+.shield-segs.white-armor .seg-bar > i,
+.shield-bars.white-armor .shield-seg > i {
+  background: linear-gradient(180deg, #ffffff 0%, #e4edf8 42%, #b8c8dc 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 0 7px rgba(235, 244, 255, 0.42);
+}
+
+.shield-segs.white-armor .seg-bar:has(> i:not([style*="width: 0%"]):not([style*="width: 0.0%"])),
+.shield-bars.white-armor .shield-seg:has(> i:not([style*="width: 0%"]):not([style*="width: 0.0%"])) {
+  border-color: rgba(226, 236, 248, 0.75);
+  box-shadow: 0 0 7px rgba(226, 236, 248, 0.35);
+}
+
+/* Matching slanted parallelogram Health Bar track */
+.hp-track,
+.hp-bar {
+  position: relative;
+  background: rgba(12, 18, 28, 0.88);
+  border: 1px solid #2b3d54;
+  border-radius: 1px;
+  transform: skewX(-22deg);
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.72);
+}
+
+/* Authentic Apex crisp white-silver health fill */
+.hp-track > i,
+.hp-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(180deg, #ffffff 0%, #eaf1f8 46%, #ccd9e8 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(120, 140, 168, 0.45);
+  transition: width 60ms linear, background 140ms ease;
+}
+
+/* Low-HP danger state (HP <= 35%): pulsing Apex crimson */
+@keyframes apexHpLowPulse {
+  0%, 100% {
+    filter: brightness(1);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 215, 215, 0.65),
+      0 0 8px rgba(255, 70, 70, 0.6);
+  }
+  50% {
+    filter: brightness(1.22);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 235, 235, 0.85),
+      0 0 14px rgba(255, 70, 70, 0.9);
+  }
+}
+
+.hp-track > i.low,
+.hp-track.low > i,
+.hp-fill.low {
+  background: linear-gradient(180deg, #ff8282 0%, #ff4646 42%, #c91d24 100%);
+  animation: apexHpLowPulse 0.85s ease-in-out infinite;
+}
+
+.hp-track:has(> i.low),
+.hp-track.low,
+.hp-bar:has(> .hp-fill.low) {
+  border-color: rgba(255, 86, 86, 0.85);
+  box-shadow: 0 0 10px rgba(255, 70, 70, 0.5);
+}
+
+/* ==========================================================================
+   2. Scale & Collinear Diagonal Alignment per HUD Surface
+   ========================================================================== */
+
+/* (a) Prominent Bottom-Center Play HUD (.apex-hud / .play-hud) */
+.apex-hud,
+.play-hud {
+  gap: 8px;
+}
+
+.apex-hud .hud-panel,
+.play-hud .hud-panel {
+  background: linear-gradient(180deg, rgba(16, 22, 32, 0.88) 0%, rgba(11, 15, 23, 0.92) 100%);
+  border: 1px solid rgba(92, 118, 152, 0.42);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(168, 206, 248, 0.14);
+}
+
+.apex-hud .hud-vitals,
+.play-hud .hud-vitals {
+  width: 238px;
+  padding: 8px 12px 9px;
+  gap: 5px;
+  border-left: 2px solid #3aaeff;
+}
+
+/* Collinear -22deg parallelogram stack: 3 bold armor cells over white HP bar */
+.apex-hud .shield-segs.lg,
+.play-hud .shield-segs.lg {
+  height: 12px;
+  gap: 5px;
+  padding-inline: 0;
+  margin-left: 7px;
+  margin-right: 2px;
+}
+
+.apex-hud .hp-track.lg,
+.play-hud .hp-track.lg {
+  height: 8px;
+  margin-left: 2px;
+  margin-right: 7px;
+}
+
+.apex-hud .hud-ehp,
+.play-hud .hud-ehp {
+  color: #7cd4ff;
+  text-shadow: 0 0 10px rgba(58, 174, 255, 0.35);
+}
+
+/* (b) Top Range Player Card (.side-card .vitals-stack) */
+.side-card .vitals-stack {
+  width: 138px;
+  gap: 3px;
+}
+
+.side-card .shield-segs {
+  height: 8px;
+  gap: 3px;
+  padding-inline: 0;
+  margin-left: 5px;
+  margin-right: 2px;
+}
+
+.side-card .hp-track {
+  height: 5px;
+  margin-left: 1px;
+  margin-right: 6px;
+}
+
+/* (c) 3v3 Squad Mini Strip (.squad-card .squad-vitals / .squad-bars) */
+.squad-vitals,
+.squad-bars {
+  min-width: 78px;
+  gap: 2px;
+}
+
+.squad-vitals .shield-segs,
+.squad-shields {
+  height: 6px;
+  gap: 3px;
+  padding-inline: 0;
+  margin-left: 4px;
+  margin-right: 1px;
+}
+
+.squad-vitals .hp-track,
+.squad-hp {
+  height: 4px;
+  margin-left: 1px;
+  margin-right: 4px;
+}
+
+/* Keep mini-strip borders crisp at small heights */
+.squad-vitals .seg-bar,
+.squad-vitals .hp-track {
+  border-width: 1px;
+}
+
+/* ==========================================================================
+   3. Tactical Consumable Tiles with Apex SVG Icons (.heal-slot / .heal-pill)
+   ========================================================================== */
+
+.hud-loadout {
+  min-width: 326px;
+  padding: 7px 10px;
+  gap: 6px;
+}
+
+.heal-row,
+.hud-heals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.heal-slot,
+.heal-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 7px 4px 6px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(22, 29, 41, 0.92) 0%, rgba(13, 18, 26, 0.96) 100%);
+  border: 1px solid #303d52;
+  color: #cfd9e8;
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition:
+    border-color 120ms ease,
+    background 120ms ease,
+    box-shadow 120ms ease,
+    opacity 140ms ease,
+    filter 140ms ease;
+}
+
+/* Subtle bottom color-coding strip per consumable type */
+.heal-slot:where(#hudHealCell, #hudHealBat),
+.heal-pill:where(#hudHealCell, #hudHealBat) {
+  border-bottom: 2px solid rgba(58, 174, 255, 0.55);
+}
+
+.heal-slot:where(#hudHealMed),
+.heal-pill:where(#hudHealMed) {
+  border-bottom: 2px solid rgba(232, 69, 69, 0.62);
+}
+
+/* Compact tactical keycap badge ([4] / [5] / [6]) */
+.heal-slot kbd,
+.heal-pill kbd {
+  flex-shrink: 0;
+  min-width: 16px;
+  text-align: center;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: #0d121a;
+  border: 1px solid #425169;
+  color: var(--gold);
+  font: 800 10px/1 Consolas, monospace;
+}
+
+/* High-craft Apex consumable icon */
+.heal-icon {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.65));
+  transition: transform 140ms ease, filter 140ms ease;
+}
+
+.heal-slot span,
+.heal-pill span {
+  white-space: nowrap;
+  color: #cbd5e6;
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+
+.heal-slot b,
+.heal-pill b {
+  margin-left: auto;
+  padding-left: 2px;
+  font: 800 12.5px/1 Consolas, monospace;
+  color: #f4f8ff;
+}
+
+/* Active healing glow states */
+@keyframes apexHealIconPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+.heal-slot.active,
+.heal-pill.active {
+  color: #ffffff;
+  border-color: #38d9a9;
+  border-bottom-color: #38d9a9;
+  background: linear-gradient(180deg, rgba(16, 56, 46, 0.94) 0%, rgba(11, 36, 31, 0.96) 100%);
+  box-shadow:
+    0 0 12px rgba(56, 217, 169, 0.38),
+    inset 0 0 10px rgba(56, 217, 169, 0.16);
+}
+
+#hudHealCell.active,
+#hudHealBat.active {
+  border-color: #4dc0ff;
+  border-bottom-color: #8be4ff;
+  background: linear-gradient(180deg, rgba(15, 50, 82, 0.94) 0%, rgba(10, 31, 54, 0.96) 100%);
+  box-shadow:
+    0 0 13px rgba(58, 174, 255, 0.48),
+    inset 0 0 12px rgba(58, 174, 255, 0.2);
+}
+
+#hudHealCell.active .heal-icon,
+#hudHealBat.active .heal-icon {
+  filter: drop-shadow(0 0 6px rgba(108, 212, 255, 0.85));
+  animation: apexHealIconPulse 0.8s ease-in-out infinite;
+}
+
+#hudHealMed.active .heal-icon {
+  filter: drop-shadow(0 0 6px rgba(56, 217, 169, 0.85));
+  animation: apexHealIconPulse 0.8s ease-in-out infinite;
+}
+
+.heal-slot.active b,
+.heal-pill.active b {
+  color: var(--gold);
+}
+
+/* Dimmed zero-stock state */
+.heal-slot.empty,
+.heal-pill.empty {
+  opacity: 0.34;
+  filter: grayscale(0.8) saturate(0.35);
+  border-color: #252d3b;
+  border-bottom-color: #252d3b;
+  box-shadow: none;
+}
+
+/* Slanted healing channel progress bar */
+.heal-progress {
+  padding-inline: 2px;
+}
+
+.heal-bar {
+  height: 6px;
+  border-radius: 1px;
+  background: rgba(12, 18, 28, 0.9);
+  border: 1px solid #2b3d54;
+  transform: skewX(-22deg);
+  overflow: hidden;
+}
+
+.heal-bar > i {
+  background: linear-gradient(90deg, #27b892 0%, #52f2c3 100%);
+  box-shadow: 0 0 8px rgba(56, 217, 169, 0.55);
+}
+
+@media (max-width: 1120px) {
+  .apex-hud .hud-vitals,
+  .play-hud .hud-vitals {
+    width: 204px;
+  }
+  .hud-loadout {
+    min-width: 276px;
+  }
+  .heal-icon {
+    width: 22px;
+    height: 22px;
+  }
+  .heal-slot span,
+  .heal-pill span {
+    display: none;
+  }
+}
