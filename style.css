@@ -197,11 +197,71 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   color: var(--text);
 }
 
-.hdr-actions {
+.volume-ctrl {
   margin-left: auto;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  padding: 0 10px 0 4px;
+  height: 32px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.volume-ctrl .icon-btn {
+  width: 28px;
+  height: 26px;
+  border: none;
+  background: transparent;
+}
+
+.volume-ctrl .icon-btn:hover {
+  background: #232936;
+}
+
+.vol-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 84px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--gold) 0%, var(--gold) var(--vol, 70%), #313847 var(--vol, 70%), #313847 100%);
+  outline: none;
+  cursor: pointer;
+}
+
+.vol-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 2px solid #15181f;
+  box-shadow: 0 0 0 1px rgba(255, 207, 69, 0.55);
+  cursor: pointer;
+}
+
+.vol-slider::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--gold);
+  border: 2px solid #15181f;
+  box-shadow: 0 0 0 1px rgba(255, 207, 69, 0.55);
+  cursor: pointer;
+}
+
+.vol-pct {
+  min-width: 34px;
+  text-align: right;
+  font: 700 11.5px/1 Consolas, monospace;
+  color: #c5cedd;
+}
+
+.volume-ctrl.muted .vol-pct {
+  color: var(--muted);
 }
 
 .icon-btn, .pill-btn, .mini-btn {
@@ -990,14 +1050,101 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   color: #ffe88a;
 }
 
-/* Keybind Strip */
-.keybar {
-  text-align: center;
+/* Bottom Transport & Keybind Bar */
+.bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 2px 2px 0;
+}
+
+.transport-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.transport-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 7px;
+  border: 1px solid #755e24;
+  background: #2b2414;
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background .12s, color .12s, border-color .12s;
+}
+
+.transport-primary:hover {
+  background: #3b3119;
+  border-color: #9e8032;
+  color: #ffe88a;
+}
+
+.transport-primary svg {
+  width: 15px;
+  height: 15px;
+}
+
+.transport-primary kbd {
+  font: 700 10px/1 Consolas, monospace;
+  padding: 2px 5px;
+  border-radius: 3px;
+  background: rgba(16, 19, 25, 0.72);
+  border: 1px solid rgba(255, 207, 69, 0.35);
+  color: #e9d28a;
+}
+
+.transport-bar .pill-btn {
+  height: 34px;
+}
+
+.transport-bar .pill-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.speed-btn {
+  min-width: 46px;
+  font-family: Consolas, "Segoe UI", monospace;
+}
+
+.keybar-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.keybar-text {
   font: 600 11.5px/1.3 "Segoe UI", Consolas, sans-serif;
   color: #8f9bb0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.keybind-open-btn {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 10px;
+  gap: 6px;
+}
+
+.keybind-open-btn svg {
+  width: 15px;
+  height: 15px;
 }
 
 /* Right Drawer */

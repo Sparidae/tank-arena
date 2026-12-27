@@ -35,9 +35,10 @@ function setWidth(el, pct) {
   if (el.style.width !== s) el.style.width = s;
 }
 
-// Custom Keybinds & Slide Mode (persisted in localStorage)
+// Custom Keybinds, Slide Mode & Volume (persisted in localStorage)
 const KEYBIND_STORAGE_KEY = 'tanke-s3-keybinds-v1';
 const SLIDE_MODE_STORAGE_KEY = 'tanke-s3-slide-mode-v1';
+const VOLUME_STORAGE_KEY = 'tanke-s3-volume-v1';
 
 const KEYBIND_SPEC = [
   { id: 'up', label: '上移', def: 'KeyW' },
@@ -146,6 +147,29 @@ let slideToggled = false;
 let slideObservedActive = false;
 let slideTogglePendingTicks = 0;
 
+function loadVolume() {
+  try {
+    const raw = localStorage.getItem(VOLUME_STORAGE_KEY);
+    if (raw !== null) {
+      const n = Number(raw);
+      if (Number.isFinite(n)) return clamp(Math.round(n), 0, 100);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 70;
+}
+
+function saveVolume(pct) {
+  try {
+    localStorage.setItem(VOLUME_STORAGE_KEY, String(clamp(Math.round(pct), 0, 100)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let volumePct = loadVolume();
+
 // App State (2 Modes: 'range' Hand-Play Firing Range [default] | 'arena' 3v3 AI Arenas)
 const app = {
   mode: 'range', // 'range' | 'arena'
@@ -208,8 +232,13 @@ const arenaStrip = $('arenaStrip');
 const blueSquadEl = $('blueSquad');
 const redSquadEl = $('redSquad');
 const playHud = $('playHud');
+const arenaTransport = $('arenaTransport');
+const keybarWrap = $('keybarWrap');
 const keybar = $('keybar');
 const matchOver = $('matchOver');
+const volSlider = $('volSlider');
+const volPctEl = $('volPct');
+const volCtrlEl = volSlider?.parentElement;
 const squadRows = [];
 
 const renderer = createRenderer(canvas);
@@ -396,7 +425,8 @@ function buildSelectors() {
     ctrlBtn.textContent = 'AI';
     ctrlBtn.setAttribute('aria-pressed', 'false');
     ctrlBtn.title = '切换 AI / 手操（3v3 最多手操 1 辆）';
-    ctrlBtn.addEventListener('click', () => {
+    ctrlBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
       app.arenaHumanIndex = app.arenaHumanIndex === i ? null : i;
       clearInputs();
       syncModeUI();
@@ -521,6 +551,7 @@ function startNewMatch() {
 function syncModeUI() {
   const inRange = isRangeMode();
   const humanActive = isHumanActive();
+  const pureAiArena = !inRange && !humanActive;
 
   $('modeRange').setAttribute('aria-pressed', String(inRange));
   $('modeArena').setAttribute('aria-pressed', String(!inRange));
@@ -529,9 +560,10 @@ function syncModeUI() {
 
   rangeStrip.hidden = !inRange;
   arenaStrip.hidden = inRange;
+  arenaTransport.hidden = inRange;
   playHud.hidden = !humanActive;
-  keybar.hidden = !humanActive;
-  stageCol.classList.toggle('no-keybar', !humanActive);
+  keybarWrap.hidden = !humanActive;
+  $('btnPlayKey').hidden = !pureAiArena;
   canvas.style.cursor = humanActive ? 'crosshair' : 'default';
 
   for (let i = 0; i < squadRows.length; i++) {
@@ -546,11 +578,20 @@ function syncModeUI() {
 function syncPauseUI() {
   const use = $('btnPlay').querySelector('use');
   if (use) use.setAttribute('href', app.paused ? '#i-play' : '#i-pause');
+  setText($('btnPlayText'), app.paused ? '开始' : '暂停');
 }
 
-function syncMuteUI() {
+function syncVolumeUI() {
+  const muted = audio.isMuted() || volumePct <= 0;
+  const effectivePct = muted ? 0 : volumePct;
   const use = $('btnMute').querySelector('use');
-  if (use) use.setAttribute('href', audio.isMuted() ? '#i-mute' : '#i-sound');
+  if (use) use.setAttribute('href', muted ? '#i-mute' : '#i-sound');
+  if (volSlider) {
+    volSlider.value = String(volumePct);
+    volSlider.style.setProperty('--vol', `${effectivePct}%`);
+  }
+  if (volCtrlEl) volCtrlEl.classList.toggle('muted', muted);
+  setText(volPctEl, muted ? '静音' : `${volumePct}%`);
 }
 
 // Human Input -> Action Object (screen-direction WASD projected into forward/strafe, auto-sprint always on)
@@ -1087,16 +1128,22 @@ function wireEvents() {
   window.addEventListener('keydown', unlockOnce, { passive: true });
 
   // 2-Mode Toggle: 手操靶场 | 3v3 竞技场
-  $('modeRange').addEventListener('click', () => {
+  $('modeRange').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     if (app.mode === 'range') return;
     app.mode = 'range';
     app.viewMode = 'god';
+    app.paused = false;
+    syncPauseUI();
     startNewMatch();
   });
 
-  $('modeArena').addEventListener('click', () => {
+  $('modeArena').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     if (app.mode === 'arena') return;
     app.mode = 'arena';
+    app.paused = false;
+    syncPauseUI();
     startNewMatch();
   });
 
@@ -1125,42 +1172,80 @@ function wireEvents() {
   });
 
   // Vision toggle
-  $('visionGod').addEventListener('click', () => {
+  $('visionGod').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     app.viewMode = 'god';
     syncModeUI();
   });
-  $('visionFog').addEventListener('click', () => {
+  $('visionFog').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     app.viewMode = 'p0';
     syncModeUI();
   });
 
-  // Transport controls
-  $('btnPlay').addEventListener('click', () => {
+  // Transport controls (bottom bar in 3v3 Arenas)
+  $('btnPlay').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    if (app.match?.done) {
+      app.paused = false;
+      syncPauseUI();
+      startNewMatch();
+      return;
+    }
     app.paused = !app.paused;
     syncPauseUI();
   });
 
-  $('btnReset').addEventListener('click', () => {
+  $('btnReset').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     app.paused = false;
     syncPauseUI();
     startNewMatch();
   });
 
-  $('btnRematch').addEventListener('click', () => {
+  $('btnRematch').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     app.paused = false;
     syncPauseUI();
     startNewMatch();
   });
 
-  $('btnSpeed').addEventListener('click', () => {
+  $('btnSpeed').addEventListener('click', (e) => {
+    e.currentTarget.blur();
     app.speedMult = app.speedMult === 1 ? 2 : 1;
     setText($('btnSpeed'), `${app.speedMult}×`);
   });
 
-  $('btnMute').addEventListener('click', () => {
-    audio.setMuted(!audio.isMuted());
-    syncMuteUI();
+  // Top-right adjustable Volume control
+  $('btnMute').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    audio.unlock();
+    if (audio.isMuted() || volumePct <= 0) {
+      if (volumePct <= 0) {
+        volumePct = 70;
+        saveVolume(volumePct);
+      }
+      if (typeof audio.setVolume === 'function') audio.setVolume(volumePct / 100);
+      audio.setMuted(false);
+    } else {
+      audio.setMuted(true);
+    }
+    syncVolumeUI();
   });
+
+  volSlider.addEventListener('input', (e) => {
+    audio.unlock();
+    volumePct = clamp(Math.round(Number(e.target.value)), 0, 100);
+    saveVolume(volumePct);
+    if (typeof audio.setVolume === 'function') audio.setVolume(volumePct / 100);
+    if (volumePct > 0 && audio.isMuted()) {
+      audio.setMuted(false);
+    } else if (volumePct === 0) {
+      audio.setMuted(true);
+    }
+    syncVolumeUI();
+  });
+  volSlider.addEventListener('change', (e) => e.currentTarget.blur());
 
   // Keybind Drawer toggle
   const setDrawerOpen = (open) => {
@@ -1173,7 +1258,10 @@ function wireEvents() {
     }
     requestAnimationFrame(resizeCanvas);
   };
-  $('btnDrawer').addEventListener('click', () => setDrawerOpen(drawer.hidden));
+  $('btnDrawer').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    setDrawerOpen(drawer.hidden);
+  });
   $('btnCloseDrawer').addEventListener('click', () => setDrawerOpen(false));
 
   $('btnResetKeys').addEventListener('click', () => {
@@ -1279,6 +1367,20 @@ function wireEvents() {
 
     if (!firstPress) return;
 
+    // Spacebar toggles Start/Pause (or Rematch when done) in 3v3 AI Watch mode
+    if (code === 'Space' && !isRangeMode() && app.arenaHumanIndex === null && drawer.hidden) {
+      e.preventDefault();
+      if (app.match?.done) {
+        app.paused = false;
+        syncPauseUI();
+        startNewMatch();
+      } else {
+        app.paused = !app.paused;
+        syncPauseUI();
+      }
+      return;
+    }
+
     if (code === keybinds.crouch) {
       if (slideMode === 'toggle') {
         slideToggled = !slideToggled;
@@ -1327,18 +1429,24 @@ function syncSlideModeUI() {
 }
 
 // Init
-const versionTag = S3_VERSION || 'v0.4';
+const versionTag = S3_VERSION || 'v0.5';
 document.title = `Apex Tanks · S3 ${versionTag}`;
 setText($('versionBadge'), `S3 · ${versionTag}`);
 const s2Switch = $('s2Switch');
 if (s2Switch && location.hostname === '127.0.0.1' && location.port === '34188') {
   s2Switch.href = 'http://127.0.0.1:34187/';
 }
+if (typeof audio.setVolume === 'function') {
+  audio.setVolume(volumePct / 100);
+}
+if (volumePct === 0) {
+  audio.setMuted(true);
+}
 buildSelectors();
 buildKeybindDrawer();
 syncSlideModeUI();
 syncPauseUI();
-syncMuteUI();
+syncVolumeUI();
 wireEvents();
 resizeCanvas();
 startNewMatch();

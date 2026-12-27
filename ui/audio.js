@@ -1,7 +1,7 @@
-// Apex Tanks S3 v0.4 Audio Engine
+// Apex Tanks S3 v0.5 Audio Engine
 // Plays real .wav SFX assets from ./assets/sfx/<name>.wav via Web Audio API
-// with DynamicsCompressorNode mastering, natural pitch jitter, 3v3 rate-limiting,
-// and a clean procedural Web Audio fallback while buffers are decoding.
+// with real-time master volume control, DynamicsCompressorNode mastering,
+// natural pitch jitter, 3v3 rate-limiting, and procedural Web Audio fallback.
 
 const SFX_NAMES = [
   'ar',
@@ -66,7 +66,7 @@ const SFX_GAIN = {
   ampwall: 0.76,
 };
 
-const MASTER_GAIN = 0.62;
+const DEFAULT_VOLUME = 0.7;
 
 export function createAudio() {
   let ctx = null;
@@ -74,6 +74,7 @@ export function createAudio() {
   let compressor = null;
   let noiseBuffer = null;
   let muted = false;
+  let volume = DEFAULT_VOLUME;
   let lastTick = -1;
   let preloadStarted = false;
 
@@ -108,6 +109,23 @@ export function createAudio() {
     }
   }
 
+  function applyMasterGain() {
+    if (!masterGain || !ctx) return;
+    const target = muted ? 0 : volume;
+    const now = ctx.currentTime;
+    const param = masterGain.gain;
+    if (typeof param.cancelScheduledValues === 'function') {
+      param.cancelScheduledValues(now);
+    }
+    if (typeof param.setTargetAtTime === 'function') {
+      param.setTargetAtTime(target, now, 0.015);
+    } else if (typeof param.setValueAtTime === 'function') {
+      param.setValueAtTime(target, now);
+    } else {
+      param.value = target;
+    }
+  }
+
   function initContext() {
     const AudioCtx = getAudioContextCtor();
     if (!AudioCtx) return null;
@@ -115,6 +133,9 @@ export function createAudio() {
     if (!ctx) {
       try {
         ctx = new AudioCtx();
+        masterGain = ctx.createGain();
+        masterGain.gain.value = muted ? 0 : volume;
+
         compressor = ctx.createDynamicsCompressor();
         compressor.threshold.value = -12;
         compressor.knee.value = 16;
@@ -122,11 +143,8 @@ export function createAudio() {
         compressor.attack.value = 0.002;
         compressor.release.value = 0.11;
 
-        masterGain = ctx.createGain();
-        masterGain.gain.value = muted ? 0 : MASTER_GAIN;
-
-        compressor.connect(masterGain);
-        masterGain.connect(ctx.destination);
+        masterGain.connect(compressor);
+        compressor.connect(ctx.destination);
       } catch {
         ctx = null;
         return null;
@@ -138,7 +156,7 @@ export function createAudio() {
   }
 
   function ensureContext() {
-    if (muted) return null;
+    if (muted || volume <= 0) return null;
     const ac = initContext();
     if (!ac) return null;
 
@@ -169,7 +187,7 @@ export function createAudio() {
     env.gain.value = (SFX_GAIN[name] ?? 0.7) * gain;
 
     src.connect(env);
-    env.connect(compressor);
+    env.connect(masterGain);
     src.start(ac.currentTime);
     return true;
   }
@@ -206,7 +224,7 @@ export function createAudio() {
 
     src.connect(filter);
     filter.connect(env);
-    env.connect(compressor);
+    env.connect(masterGain);
 
     src.start(t0);
     src.stop(t0 + dur + 0.01);
@@ -227,7 +245,7 @@ export function createAudio() {
     env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
 
     osc.connect(env);
-    env.connect(compressor);
+    env.connect(masterGain);
 
     osc.start(t0);
     osc.stop(t0 + dur + 0.01);
@@ -377,17 +395,29 @@ export function createAudio() {
 
   function setMuted(val) {
     muted = !!val;
-    if (masterGain && ctx) {
-      masterGain.gain.setValueAtTime(muted ? 0 : MASTER_GAIN, ctx.currentTime);
-    }
+    applyMasterGain();
   }
 
   function isMuted() {
     return muted;
   }
 
+  function setVolume(val) {
+    const num = Number(val);
+    if (!Number.isFinite(num)) return;
+    volume = Math.max(0, Math.min(1, num));
+    if (volume > 0 && muted) {
+      muted = false;
+    }
+    applyMasterGain();
+  }
+
+  function getVolume() {
+    return volume;
+  }
+
   function playEvents(events, state) {
-    if (muted || !events || events.length === 0) return;
+    if (muted || volume <= 0 || !events || events.length === 0) return;
 
     const tick = state?.tick;
     if (tick != null) {
@@ -476,6 +506,8 @@ export function createAudio() {
   return {
     setMuted,
     isMuted,
+    setVolume,
+    getVolume,
     unlock,
     playEvents,
   };
