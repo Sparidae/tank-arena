@@ -394,8 +394,22 @@ function cancelHeal(state, tank) {
   state.events.push({
     kind: 'healCancel',
     side: tank.team,
+    tankIndex: tank.index,
     ownerIndex: tank.index,
     healKind: kind,
+    x: tank.x,
+    y: tank.y,
+  });
+}
+
+function cancelAmpChannel(state, tank) {
+  if (!tank.ampChannel) return;
+  tank.ampChannel = null;
+  state.events.push({
+    kind: 'ampCancel',
+    side: tank.team,
+    tankIndex: tank.index,
+    ownerIndex: tank.index,
     x: tank.x,
     y: tank.y,
   });
@@ -416,14 +430,25 @@ function getSmokeFields(state) {
   return res;
 }
 
-function startReload(tank, slot, wCfg) {
-  const ticks = slot.ammo <= 0
+function startReload(state, tank, slot, wCfg) {
+  const empty = slot.ammo <= 0;
+  const ticks = empty
     ? (wCfg.emptyReloadTicks ?? wCfg.reloadTicks ?? 40)
     : (wCfg.reloadTicks ?? 30);
   tank.reloadTicks = ticks;
   tank.reloadTotalTicks = ticks;
-  tank.ampChannel = null;
+  cancelAmpChannel(state, tank);
   tank.choke = 0;
+  state.events.push({
+    kind: 'reloadStart',
+    side: tank.team,
+    tankIndex: tank.index,
+    ownerIndex: tank.index,
+    weaponId: wCfg.id,
+    empty,
+    x: tank.x,
+    y: tank.y,
+  });
 }
 
 function resetWeaponDynamics(tank, wCfg) {
@@ -488,6 +513,15 @@ function stepTankActionsAndMovement(state, tank, act) {
       const slot = tank.weapons[tank.activeSlot];
       slot.ammo = slot.magSize;
       tank.reloadTotalTicks = 0;
+      state.events.push({
+        kind: 'reloadDone',
+        side: tank.team,
+        tankIndex: tank.index,
+        ownerIndex: tank.index,
+        weaponId: slot.id,
+        x: tank.x,
+        y: tank.y,
+      });
     }
   }
 
@@ -500,6 +534,7 @@ function stepTankActionsAndMovement(state, tank, act) {
       tank.swapTotalTicks = 0;
       tank.reloadTicks = 0;
       tank.reloadTotalTicks = 0;
+      cancelAmpChannel(state, tank);
       resetWeaponDynamics(tank, w0);
     }
   } else if ((action.weapon === 0 || action.weapon === 1) && action.weapon !== tank.activeSlot) {
@@ -509,6 +544,7 @@ function stepTankActionsAndMovement(state, tank, act) {
     tank.swapTotalTicks = tank.swapTicks;
     tank.reloadTicks = 0;
     tank.reloadTotalTicks = 0;
+    cancelAmpChannel(state, tank);
     resetWeaponDynamics(tank, wCfgSw);
     if (tank.heal) cancelHeal(state, tank);
   }
@@ -557,11 +593,12 @@ function stepTankActionsAndMovement(state, tank, act) {
         tank.healProgress = 0;
         tank.reloadTicks = 0;
         tank.reloadTotalTicks = 0;
-        tank.ampChannel = null;
+        cancelAmpChannel(state, tank);
         state.stats[tank.team].healsStarted++;
         state.events.push({
           kind: 'healStart',
           side: tank.team,
+          tankIndex: tank.index,
           ownerIndex: tank.index,
           healKind: reqHeal,
           x: tank.x,
@@ -597,6 +634,7 @@ function stepTankActionsAndMovement(state, tank, act) {
       state.events.push({
         kind: 'healDone',
         side: tank.team,
+        tankIndex: tank.index,
         ownerIndex: tank.index,
         healKind: hKind,
         x: tank.x,
@@ -620,7 +658,7 @@ function stepTankActionsAndMovement(state, tank, act) {
         tank.tactical.phase === 'windup' ||
         tank.swapTicks > 0)
     ) {
-      tank.ampChannel = null;
+      cancelAmpChannel(state, tank);
     }
     const cellCost = wCfg.ampCellCost ?? 1;
     if (
@@ -638,6 +676,14 @@ function stepTankActionsAndMovement(state, tank, act) {
       tank.ampChannel = { ticksLeft: total, totalTicks: total };
       tank.reloadTicks = 0;
       tank.reloadTotalTicks = 0;
+      state.events.push({
+        kind: 'ampStart',
+        side: tank.team,
+        tankIndex: tank.index,
+        ownerIndex: tank.index,
+        x: tank.x,
+        y: tank.y,
+      });
       addSound(state, tank.index, tank.team, 'heal', tank.x, tank.y, rules.vision.soundHealRange);
     }
     if (tank.ampChannel) {
@@ -658,6 +704,7 @@ function stepTankActionsAndMovement(state, tank, act) {
         state.events.push({
           kind: 'ampReady',
           side: tank.team,
+          tankIndex: tank.index,
           ownerIndex: tank.index,
           x: tank.x,
           y: tank.y,
@@ -665,7 +712,7 @@ function stepTankActionsAndMovement(state, tank, act) {
       }
     }
   } else {
-    tank.ampChannel = null;
+    cancelAmpChannel(state, tank);
   }
   tank.wasChargeWeapon = wantsCharge;
 
@@ -678,7 +725,7 @@ function stepTankActionsAndMovement(state, tank, act) {
     !tank.phased &&
     activeSlot.ammo < activeSlot.magSize
   ) {
-    startReload(tank, activeSlot, wCfg);
+    startReload(state, tank, activeSlot, wCfg);
   }
 
   // Firing gate
@@ -712,7 +759,7 @@ function stepTankActionsAndMovement(state, tank, act) {
   tank.firing = false;
   if (wantsFire && canFire) {
     if (activeSlot.ammo <= 0) {
-      startReload(tank, activeSlot, wCfg);
+      startReload(state, tank, activeSlot, wCfg);
       if (tank.fireCdSec < 0) tank.fireCdSec = 0;
     } else {
       if (tank.fireCdSec < -dt) tank.fireCdSec = 0;
@@ -1422,7 +1469,7 @@ function fireWeapon(state, tank, slot, wCfg) {
   addSound(state, tank.index, tank.team, 'fire', tank.x, tank.y, state.rules.vision.soundFireRange);
 
   if (slot.ammo === 0) {
-    startReload(tank, slot, wCfg);
+    startReload(state, tank, slot, wCfg);
   }
 }
 
@@ -1543,8 +1590,8 @@ function applyBulletDamage(state, bullet, target, hitX, hitY, totalDist) {
     target.vx = 0;
     target.vy = 0;
     target.speed = 0;
-    target.heal = null;
-    target.healProgress = 0;
+    if (target.heal) cancelHeal(state, target);
+    if (target.ampChannel) cancelAmpChannel(state, target);
     if (shooter) shooter.kills++;
     if (teamStats) teamStats.kills++;
     state.events.push({
@@ -1553,6 +1600,7 @@ function applyBulletDamage(state, bullet, target, hitX, hitY, totalDist) {
       killerIndex: bullet.ownerIndex,
       victimSide: target.team,
       victimIndex: target.index,
+      tankIndex: target.index,
       x: target.x,
       y: target.y,
       weaponId: bullet.weaponId,
@@ -2121,14 +2169,15 @@ function stepRing(state) {
         t.vx = 0;
         t.vy = 0;
         t.speed = 0;
-        t.heal = null;
-        t.healProgress = 0;
+        if (t.heal) cancelHeal(state, t);
+        if (t.ampChannel) cancelAmpChannel(state, t);
         state.events.push({
           kind: 'kill',
           killerSide: -1,
           killerIndex: -1,
           victimSide: t.team,
           victimIndex: t.index,
+          tankIndex: t.index,
           x: t.x,
           y: t.y,
           weaponId: 'ring',

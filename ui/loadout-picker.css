@@ -857,7 +857,337 @@
 }
 
 /* ==========================================================================
-   6. Responsive Safety
+   6. 3v3 Direct 6-Card Side-by-Side Draft Grid (#loadoutModal.is-3v3)
+      Left Column = Blue 3 independent cards | Right Column = Red 3 cards
+      Each card directly picks Hero (6 slanted tiles) + Weapon (5 tiles) + AI/手操
+      Total modal height ~575px (zero vertical scroll at 1440x900)
+   ========================================================================== */
+
+.loadout-backdrop.is-3v3 .loadout-modal {
+  width: min(1180px, calc(100vw - 36px));
+  padding: 13px 18px 15px;
+  gap: 10px;
+}
+
+.draft-six-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.draft-team-col {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  padding: 8px 10px 9px;
+  border-radius: 8px;
+  background: rgba(12, 17, 26, 0.9);
+  border: 1px solid #283447;
+}
+
+.draft-team-col.blue {
+  border-top: 2px solid var(--blue);
+  background: linear-gradient(180deg, rgba(22, 46, 74, 0.34) 0%, rgba(12, 17, 26, 0.92) 30%);
+}
+
+.draft-team-col.red {
+  border-top: 2px solid var(--red);
+  background: linear-gradient(180deg, rgba(76, 26, 22, 0.34) 0%, rgba(12, 17, 26, 0.92) 30%);
+}
+
+.draft-team-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  font: 900 11.5px/1 "Segoe UI", "Microsoft YaHei", sans-serif;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.draft-team-col.blue .draft-team-head {
+  color: var(--blue);
+}
+
+.draft-team-col.red .draft-team-head {
+  color: var(--red);
+}
+
+.draft-team-list {
+  display: grid;
+  gap: 7px;
+}
+
+/* Single self-contained member picker card (~545px x 146px) */
+.draft-card {
+  display: grid;
+  gap: 6px;
+  padding: 7px 9px 8px;
+  border-radius: 7px;
+  border: 1px solid #2c384c;
+  background: linear-gradient(180deg, rgba(21, 28, 41, 0.94) 0%, rgba(13, 18, 28, 0.96) 100%);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.draft-team-col.blue .draft-card {
+  border-left: 2px solid rgba(89, 186, 255, 0.55);
+}
+
+.draft-team-col.red .draft-card {
+  border-left: 2px solid rgba(255, 121, 94, 0.55);
+}
+
+.draft-card.is-human {
+  border-color: rgba(255, 207, 69, 0.7);
+  box-shadow: 0 0 12px rgba(255, 207, 69, 0.16);
+}
+
+.draft-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.draft-slot-tag {
+  padding: 2px 6px;
+  border-radius: 3px;
+  font: 800 10.5px/1.1 Consolas, "Segoe UI", monospace;
+  letter-spacing: 0.04em;
+  background: #141b28;
+  border: 1px solid #36455c;
+  color: #cfe0f5;
+  flex-shrink: 0;
+}
+
+.draft-team-col.blue .draft-slot-tag {
+  color: var(--blue);
+  border-color: rgba(89, 186, 255, 0.45);
+}
+
+.draft-team-col.red .draft-slot-tag {
+  color: var(--red);
+  border-color: rgba(255, 121, 94, 0.45);
+}
+
+.draft-summary {
+  font: 800 12px/1 "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #e8effa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.draft-summary b {
+  color: var(--gold);
+  font-weight: 800;
+}
+
+.draft-ctrl-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+  height: 22px;
+  min-width: 44px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid #3a475e;
+  background: #1a2130;
+  color: #9ba9bf;
+  font: 800 10.5px/1 "Segoe UI", "Microsoft YaHei", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.draft-ctrl-btn:hover {
+  background: #2b3549;
+  border-color: #647693;
+  color: #ffffff;
+}
+
+.draft-ctrl-btn.human {
+  background: #362912;
+  border-color: #d4aa37;
+  color: var(--gold);
+  box-shadow: 0 0 8px rgba(255, 207, 69, 0.28);
+}
+
+/* Mini 6-Legend Slanted Portrait Row inside each card */
+.draft-heroes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  padding-inline: 8px;
+}
+
+.draft-hero-tile {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  height: 58px;
+  padding: 0;
+  border: 1.5px solid #2c384c;
+  border-radius: 2px;
+  background: #141b26;
+  transform: skewX(-14deg);
+  overflow: hidden;
+  opacity: 0.72;
+  cursor: pointer;
+  transition:
+    opacity 110ms ease,
+    transform 120ms ease,
+    border-color 110ms ease,
+    box-shadow 120ms ease;
+}
+
+.draft-hero-tile:hover {
+  opacity: 1;
+  transform: skewX(-14deg) translateY(-2px);
+  border-color: #e2e8f0;
+  z-index: 2;
+}
+
+.draft-hero-tile.active {
+  opacity: 1;
+  border-color: #ffcf45;
+  box-shadow:
+    0 0 0 1px rgba(255, 207, 69, 0.9),
+    0 0 12px rgba(255, 207, 69, 0.45);
+  z-index: 3;
+}
+
+.draft-hero-art {
+  position: relative;
+  overflow: hidden;
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.2) 0%, transparent 42%),
+    linear-gradient(
+      142deg,
+      var(--hero-color, #8b5cf6) 0%,
+      var(--hero-deep, #2e1065) 100%
+    );
+}
+
+.draft-hero-img {
+  position: absolute;
+  left: 50%;
+  bottom: -2px;
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  transform: translateX(-50%) skewX(14deg);
+  transform-origin: bottom center;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.55));
+}
+
+.draft-hero-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+  padding: 0 3px;
+  background: linear-gradient(180deg, #e7edf5 0%, #d1d9e4 100%);
+  border-top: 1px solid #0d121b;
+  color: #11161f;
+  font: 900 10px/1 "Segoe UI", "Microsoft YaHei", sans-serif;
+  white-space: nowrap;
+}
+
+.draft-hero-name > span {
+  display: inline-block;
+  transform: skewX(14deg);
+}
+
+.draft-hero-tile.active .draft-hero-name {
+  background: linear-gradient(180deg, #ffe382 0%, #ffcf45 100%);
+  color: #11161f;
+}
+
+/* Mini 5-Weapon Row inside each card */
+.draft-weapons {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  padding-inline: 5px;
+}
+
+.draft-wep-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 2px 4px;
+  border-radius: 3px;
+  border: 1.5px solid #2b374b;
+  border-top: 2px solid color-mix(in srgb, var(--wep-color, #38bdf8) 55%, #2b374b);
+  background: linear-gradient(180deg, rgba(22, 29, 42, 0.92) 0%, rgba(13, 18, 28, 0.96) 100%);
+  transform: skewX(-10deg);
+  opacity: 0.76;
+  cursor: pointer;
+  transition:
+    opacity 110ms ease,
+    transform 120ms ease,
+    border-color 110ms ease,
+    background 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.draft-wep-tile:hover {
+  opacity: 1;
+  transform: skewX(-10deg) translateY(-1px);
+  border-color: #cbd8ec;
+  border-top-color: var(--wep-color, #38bdf8);
+  z-index: 2;
+}
+
+.draft-wep-tile.active {
+  opacity: 1;
+  border-color: var(--wep-color, #38bdf8);
+  border-top-color: var(--wep-color, #38bdf8);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--wep-color, #38bdf8) 26%, #141c2a) 0%,
+    rgba(14, 20, 31, 0.98) 100%
+  );
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--wep-color, #38bdf8) 65%, transparent),
+    0 0 11px color-mix(in srgb, var(--wep-color, #38bdf8) 42%, transparent);
+  z-index: 3;
+}
+
+.draft-wep-inner {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  transform: skewX(10deg);
+  width: 100%;
+  pointer-events: none;
+}
+
+.draft-wep-img {
+  width: 58px;
+  height: 17px;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+
+.draft-wep-name {
+  font: 800 10px/1.05 "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #cbd5e6;
+  white-space: nowrap;
+}
+
+.draft-wep-tile.active .draft-wep-name {
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   7. Responsive Safety
    ========================================================================== */
 
 @media (max-width: 1180px) {
@@ -867,7 +1197,8 @@
 }
 
 @media (max-width: 960px) {
-  .squad-board {
+  .squad-board,
+  .draft-six-grid {
     grid-template-columns: 1fr;
   }
   .legend-grid {
