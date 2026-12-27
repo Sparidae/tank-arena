@@ -1,54 +1,53 @@
 // Apex Tanks S3 v0.6 Studio-Master Audio Engine
 // Powered by 52 official client-extracted dry Apex Legends studio masters in ./assets/sfx/
 // Features:
-//  - R-99: r99-first transient + seamless smg-loop full-auto + smg-tail release
-//  - Devotion: crisp lmg single tap + devotion-spinup -> devotion-loop continuous fire
-//  - Flatline / Peacekeeper (w/ choke-charge hum) / Sentinel (normal & amped + charge/ready)
+//  - Eager page-load fetch preload (core weapons/combat/movement first, batched secondary) +
+//    instant decode on AudioContext unlock (no jarring synth beeps while real WAVs load)
+//  - R-99: r99-first at t=0 + smg-loop scheduled at t+55ms (1-shot period) -> smg-tail on stop
+//  - Devotion: crisp lmg single tap -> devotion-spinup -> devotion-loop (6-tick / 340ms hold tolerance)
+//  - Flatline / Peacekeeper (w/ choke-charge hum) / Sentinel (normal & amped + climax-aligned charge)
 //  - Per-weapon reloads (flatline, r99, peacekeeper, sentinel, devotion)
-//  - Exact heal channels (cell / battery / medkit) + completion tails w/ instant cancel fade-stop
-//  - Movement foley: slide -> slide-loop -> slide-end, jump, and airborne touchdown land
-//  - All 6 Legends multi-phase tacticals (Wraith pre/phase/loop/end, Ash dash & snare/tether,
-//    Gibraltar dome/end/gunshield, Bangalore smoke launch/pop/hiss, Bloodhound scan/acquire,
-//    Rampart ampwall deploy/unpack/break)
-//  - Real-time smooth volume control, DynamicsCompressorNode mastering, 3v3 voice budget.
+//  - Seamless heal channels (cell/battery looped until healDone/cancel, medkit 7.92s) + completion tails
+//  - Movement foley: slide -> slide-loop (+0.22s delay) -> slide-end, jump, land (tasteful mix)
+//  - All 6 Legends multi-phase tacticals, smooth volume control, DynamicsCompressorNode, 3v3 budget.
 
-const SFX_NAMES = [
-  // Weapons & Reloads
+const PRIORITY_SFX_NAMES = [
+  // Tier 1: Core weapons, combat feedback & movement (fetched immediately on page load)
+  'ar',
   'r99-first',
   'smg',
   'smg-loop',
   'smg-tail',
-  'reload-r99',
-  'ar',
-  'ar-loop',
-  'reload-flatline',
-  'reload',
   'shotgun',
   'shotgun-choked',
   'choke-charge',
-  'reload-peacekeeper',
   'sniper',
   'sentinel-amp',
-  'sentinel-charge',
-  'amp-ready',
-  'reload-sentinel',
   'lmg',
   'devotion-spinup',
   'devotion-loop',
-  'reload-devotion',
-  // Movement
-  'slide',
-  'slide-loop',
-  'slide-end',
-  'jump',
-  'land',
-  // Combat Feedback
   'hit-flesh',
   'hit-shield',
   'shield-crack',
   'kill',
   'headshot',
-  // Heals
+  'slide',
+  'slide-loop',
+  'slide-end',
+  'jump',
+  'land',
+];
+
+const SECONDARY_SFX_NAMES = [
+  // Tier 2: Reloads, heals, Sentinel charge & 6 Legends tacticals (batched right after Tier 1)
+  'reload-flatline',
+  'reload',
+  'reload-r99',
+  'reload-peacekeeper',
+  'reload-sentinel',
+  'reload-devotion',
+  'sentinel-charge',
+  'amp-ready',
   'heal-cell',
   'heal-battery',
   'heal-cell-done',
@@ -56,7 +55,7 @@ const SFX_NAMES = [
   'heal-done',
   'heal-medkit',
   'heal-medkit-done',
-  // 6 Legends Tacticals
+  'ar-loop',
   'phase-pre',
   'phase',
   'phase-loop',
@@ -76,6 +75,8 @@ const SFX_NAMES = [
   'ampwall-unpack',
   'ampwall-break',
 ];
+
+const SFX_NAMES = [...PRIORITY_SFX_NAMES, ...SECONDARY_SFX_NAMES];
 
 const SFX_BASE_URL = './assets/sfx/';
 
@@ -148,12 +149,12 @@ const SFX_GAIN = {
   'reload-peacekeeper': 0.76,
   'reload-sentinel': 0.76,
   'reload-devotion': 0.74,
-  // Movement (tasteful & natural against gunfire)
-  slide: 0.45,
-  'slide-loop': 0.34,
-  'slide-end': 0.38,
-  jump: 0.40,
-  land: 0.35,
+  // Movement (tasteful & subtle against gunfire)
+  slide: 0.30,
+  'slide-loop': 0.22,
+  'slide-end': 0.24,
+  jump: 0.25,
+  land: 0.22,
   // Combat
   'hit-flesh': 0.68,
   'hit-shield': 0.66,
@@ -199,54 +200,105 @@ export function createAudio() {
   let muted = false;
   let volume = DEFAULT_VOLUME;
   let lastTick = -1;
-  let preloadStarted = false;
+  let fetchStarted = false;
   let lastFocusChoke = 0;
 
-  // Decoded AudioBuffer cache keyed by SFX name
+  // Eagerly fetched raw ArrayBuffers (prior to AudioContext unlock) & decoded AudioBuffers
+  const rawBuffers = new Map();
   const buffers = new Map();
+  const decodingNames = new Set();
+  const failedNames = new Set();
+
   // Per-key rate limiter timestamps (in audioContext seconds)
   const lastPlayed = new Map();
-  // Active tracked channeling / loop voices keyed by string -> { src, env }
+  // Active tracked channeling / loop voices keyed by string -> { src, env, startAt }
   const activeChannels = new Map();
-  // Continuous R-99 auto-fire loops keyed by ownerKey -> { src, env, gain, lastTick, timer }
+  // Continuous R-99 auto-fire loops keyed by ownerKey -> { src, env, gain, lastTick, startAt, timer }
   const smgLoops = new Map();
-  // Continuous Devotion spinup/loop keyed by ownerKey -> { src, env, gain, lastTick, phase, timer }
+  // Continuous Devotion spinup/loop keyed by ownerKey -> { src, env, gain, lastTick, phase, stopped, timer }
   const devoLoops = new Map();
   // Recent Devotion single-shot tick per ownerKey (to detect continuous hold on 2nd shot)
   const devoLastShotTick = new Map();
 
-  // Per-tank previous-tick state snapshots for transition sounds (slide-end, land, phase-pre/end, gunshield)
+  // Per-tank previous-tick state snapshots for transition sounds
   const prevTankState = new Map();
-  // Tracked world entities for lifecycle transitions (dome-end, smoke launch, ampwall-break)
+  // Tracked world entities for lifecycle transitions
   const prevDomeIds = new Set();
   const prevSmokeGadgetIds = new Set();
-  const prevAmpwallState = new Map(); // id -> ticksLeft
+  const prevAmpwallState = new Map();
 
   function getAudioContextCtor() {
     if (typeof window === 'undefined') return null;
     return window.AudioContext || window.webkitAudioContext || null;
   }
 
-  function preloadAll(ac) {
-    if (preloadStarted || !ac || typeof fetch !== 'function') return;
-    preloadStarted = true;
+  function decodeIfReady(name) {
+    if (!ctx || buffers.has(name) || decodingNames.has(name)) return;
+    const raw = rawBuffers.get(name);
+    if (!raw) return;
+    decodingNames.add(name);
+    ctx
+      .decodeAudioData(raw.slice(0))
+      .then((decoded) => {
+        if (decoded) {
+          buffers.set(name, decoded);
+          rawBuffers.delete(name);
+        } else {
+          failedNames.add(name);
+        }
+      })
+      .catch(() => {
+        failedNames.add(name);
+      })
+      .finally(() => {
+        decodingNames.delete(name);
+      });
+  }
 
-    for (const name of SFX_NAMES) {
-      const url = `${SFX_BASE_URL}${name}.wav`;
-      fetch(url, { cache: 'no-store' })
-        .then((res) => (res.ok ? res.arrayBuffer() : null))
-        .then((arr) => {
-          if (!arr || !ctx) return null;
-          return ctx.decodeAudioData(arr.slice(0));
-        })
-        .then((decoded) => {
-          if (decoded) buffers.set(name, decoded);
-        })
-        .catch(() => {
-          // Silently fall back to procedural Web Audio if asset is unavailable
-        });
+  function decodeAllQueued() {
+    if (!ctx) return;
+    for (const name of rawBuffers.keys()) {
+      decodeIfReady(name);
     }
   }
+
+  function fetchOne(name) {
+    const url = `${SFX_BASE_URL}${name}.wav`;
+    return fetch(url, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((arr) => {
+        if (!arr) {
+          failedNames.add(name);
+          return;
+        }
+        rawBuffers.set(name, arr);
+        decodeIfReady(name);
+      })
+      .catch(() => {
+        failedNames.add(name);
+      });
+  }
+
+  // Eagerly fetch WAV ArrayBuffers immediately on page load (no user gesture needed for fetch!).
+  // Fetches core combat/weapon/movement sounds first, then secondary batches of 6 cleanly.
+  function startEagerFetch() {
+    if (fetchStarted || typeof window === 'undefined' || typeof fetch !== 'function') return;
+    fetchStarted = true;
+
+    const runBatches = async (names, batchSize) => {
+      for (let i = 0; i < names.length; i += batchSize) {
+        const slice = names.slice(i, i + batchSize);
+        await Promise.all(slice.map(fetchOne));
+      }
+    };
+
+    runBatches(PRIORITY_SFX_NAMES, 8)
+      .then(() => runBatches(SECONDARY_SFX_NAMES, 6))
+      .catch(() => {});
+  }
+
+  // Kick off eager network preload right inside createAudio() on browser page load!
+  startEagerFetch();
 
   function applyMasterGain() {
     if (!masterGain || !ctx) return;
@@ -290,7 +342,8 @@ export function createAudio() {
       }
     }
 
-    preloadAll(ctx);
+    startEagerFetch();
+    decodeAllQueued();
     return ctx;
   }
 
@@ -316,10 +369,14 @@ export function createAudio() {
   function playSample(
     ac,
     name,
-    { gain = 1.0, jitter = 0, rate = 1.0, loop = false, fadeInSec = 0, delaySec = 0, trackKey = null } = {}
+    { gain = 1.0, jitter = 0, rate = 1.0, loop = false, fadeInSec = 0, delaySec = 0, offsetSec = 0, trackKey = null } = {}
   ) {
     const buf = buffers.get(name);
-    if (!buf) return false;
+    if (!buf) {
+      // Kick decode if raw bytes already landed
+      decodeIfReady(name);
+      return false;
+    }
 
     const src = ac.createBufferSource();
     src.buffer = buf;
@@ -343,7 +400,7 @@ export function createAudio() {
 
     if (trackKey) {
       stopChannel(trackKey, ac);
-      const entry = { src, env };
+      const entry = { src, env, startAt: t0 };
       activeChannels.set(trackKey, entry);
       src.onended = () => {
         if (activeChannels.get(trackKey) === entry) {
@@ -352,27 +409,36 @@ export function createAudio() {
       };
     }
 
-    src.start(t0);
+    const safeOffset =
+      offsetSec > 0 && Number.isFinite(buf.duration) && buf.duration > 0.2
+        ? Math.max(0, Math.min(buf.duration - 0.15, offsetSec))
+        : 0;
+    if (safeOffset > 0) {
+      src.start(t0, safeOffset);
+    } else {
+      src.start(t0);
+    }
     return true;
   }
 
-  function fadeOutAndStop(src, env, fadeSec = 0.04, ac = ctx) {
+  function fadeOutAndStop(src, env, fadeSec = 0.04, ac = ctx, startAt = 0) {
     try {
       const now = ac ? ac.currentTime : 0;
+      const t = Math.max(now, startAt || 0);
       const param = env?.gain;
       if (param) {
         if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
         if (typeof param.setValueAtTime === 'function') param.setValueAtTime(Math.max(0.0001, param.value ?? 0.5), now);
         if (typeof param.linearRampToValueAtTime === 'function') {
-          param.linearRampToValueAtTime(0.0001, now + fadeSec);
+          param.linearRampToValueAtTime(0.0001, t + fadeSec);
         } else if (typeof param.exponentialRampToValueAtTime === 'function') {
-          param.exponentialRampToValueAtTime(0.0001, now + fadeSec);
+          param.exponentialRampToValueAtTime(0.0001, t + fadeSec);
         } else {
           param.value = 0;
         }
       }
       if (src && typeof src.stop === 'function') {
-        src.stop(now + fadeSec + 0.006);
+        src.stop(t + fadeSec + 0.006);
       }
     } catch {
       // Ignore already-stopped source errors
@@ -383,17 +449,31 @@ export function createAudio() {
     const entry = activeChannels.get(trackKey);
     if (!entry) return;
     activeChannels.delete(trackKey);
-    fadeOutAndStop(entry.src, entry.env, fadeSec, ac);
+    fadeOutAndStop(entry.src, entry.env, fadeSec, ac, entry.startAt);
   }
 
-  // ---- R-99 continuous full-auto loop (r99-first + smg-loop -> smg-tail) ----
+  // ---- R-99 continuous full-auto loop (r99-first @ t=0, smg-loop @ t+55ms -> smg-tail on release) ----
 
   function stopSmgLoop(ownerKey, withTail = true, ac = ctx) {
     const entry = smgLoops.get(ownerKey);
     if (!entry) return;
     smgLoops.delete(ownerKey);
     if (entry.timer) clearTimeout(entry.timer);
-    fadeOutAndStop(entry.src, entry.env, 0.018, ac);
+    const now = ac ? ac.currentTime : 0;
+    const loopAlreadyStarted = now >= entry.startAt;
+    if (!loopAlreadyStarted) {
+      // Short 1-tap released before loop kicked in: silently cancel scheduled loop
+      try {
+        if (entry.env?.gain) {
+          if (typeof entry.env.gain.cancelScheduledValues === 'function') entry.env.gain.cancelScheduledValues(now);
+          if (typeof entry.env.gain.setValueAtTime === 'function') entry.env.gain.setValueAtTime(0.0001, now);
+          else entry.env.gain.value = 0;
+        }
+        entry.src.stop(entry.startAt + 0.002);
+      } catch {}
+    } else {
+      fadeOutAndStop(entry.src, entry.env, 0.018, ac, entry.startAt);
+    }
     if (withTail && ac && !muted && volume > 0 && buffers.has('smg-tail')) {
       playSample(ac, 'smg-tail', { gain: entry.gain, jitter: 0.015 });
     }
@@ -407,21 +487,27 @@ export function createAudio() {
 
   function touchSmgLoop(ac, ownerKey, gScale, tick) {
     const loopBuf = buffers.get('smg-loop');
-    if (!loopBuf) return false;
+    if (!loopBuf) {
+      decodeIfReady('smg-loop');
+      return false;
+    }
 
     const existing = smgLoops.get(ownerKey);
     if (existing) {
       existing.lastTick = tick ?? existing.lastTick;
       if (existing.timer) clearTimeout(existing.timer);
-      existing.timer = setTimeout(() => stopSmgLoop(ownerKey, true), 115);
+      existing.timer = setTimeout(() => stopSmgLoop(ownerKey, true), 180);
       return true;
     }
 
-    // Crisp first-shot transient + seamless full-auto zipper loop faded in smoothly
-    if (buffers.has('r99-first')) {
-      playSample(ac, 'r99-first', { gain: gScale * 0.9, jitter: 0.015 });
+    const now = ac.currentTime;
+    const hasFirst = buffers.has('r99-first');
+    if (hasFirst) {
+      playSample(ac, 'r99-first', { gain: gScale * 0.92, jitter: 0.015 });
     }
 
+    // Start smg-loop cleanly 55ms (1 exact 1080 RPM shot period) after r99-first -> zero double-attack!
+    const loopStartAt = now + (hasFirst ? 0.055 : 0);
     const src = ac.createBufferSource();
     src.buffer = loopBuf;
     src.loop = true;
@@ -429,29 +515,29 @@ export function createAudio() {
 
     const env = ac.createGain();
     const peakGain = (SFX_GAIN['smg-loop'] ?? 0.54) * gScale;
-    const now = ac.currentTime;
     if (typeof env.gain.setValueAtTime === 'function' && typeof env.gain.linearRampToValueAtTime === 'function') {
-      env.gain.setValueAtTime(0.0001, now);
-      env.gain.linearRampToValueAtTime(peakGain, now + 0.022);
+      env.gain.setValueAtTime(0.0001, loopStartAt);
+      env.gain.linearRampToValueAtTime(peakGain, loopStartAt + 0.012);
     } else {
       env.gain.value = peakGain;
     }
 
     src.connect(env);
     env.connect(masterGain);
-    src.start(now);
+    src.start(loopStartAt);
 
     smgLoops.set(ownerKey, {
       src,
       env,
       gain: gScale,
       lastTick: tick ?? 0,
-      timer: setTimeout(() => stopSmgLoop(ownerKey, true), 115),
+      startAt: loopStartAt,
+      timer: setTimeout(() => stopSmgLoop(ownerKey, true), 180),
     });
     return true;
   }
 
-  // ---- Devotion continuous spinup -> full-auto loop (lmg 1-tap -> devotion-spinup -> devotion-loop) ----
+  // ---- Devotion continuous spinup -> full-auto loop (300 RPM safe: 6-tick / 340ms hold window!) ----
 
   function stopDevoLoop(ownerKey, ac = ctx) {
     const entry = devoLoops.get(ownerKey);
@@ -497,26 +583,28 @@ export function createAudio() {
 
   function touchDevoFire(ac, ownerKey, gScale, tick, spin) {
     const spinupBuf = buffers.get('devotion-spinup');
-    if (!spinupBuf) return false;
+    if (!spinupBuf) {
+      decodeIfReady('devotion-spinup');
+      return false;
+    }
 
     const existing = devoLoops.get(ownerKey);
     if (existing) {
       existing.lastTick = tick ?? existing.lastTick;
       if (existing.timer) clearTimeout(existing.timer);
-      existing.timer = setTimeout(() => stopDevoLoop(ownerKey), 240);
+      existing.timer = setTimeout(() => stopDevoLoop(ownerKey), 340);
       return true;
     }
 
     const prevTick = devoLastShotTick.get(ownerKey) ?? -100;
     devoLastShotTick.set(ownerKey, tick ?? 0);
 
-    // 1st tap: crisp single Devotion shot (lmg.wav) so quick taps stay punchy!
-    const isSustainedHold = (tick != null && tick - prevTick <= 5) || spin > 0.08;
+    // At 300 RPM, shot 2 arrives 4 ticks (200ms) after shot 1 -> <= 6 ticks reliably detects sustained hold!
+    const isSustainedHold = (tick != null && tick - prevTick <= 6) || spin > 0.08;
     if (!isSustainedHold) {
-      return false; // Let normal single lmg.wav play cleanly
+      return false; // 1st tap plays crisp single lmg.wav
     }
 
-    // 2nd+ consecutive shot: launch authentic Devotion spinup -> seamless loop!
     const useLoopDirectly = spin >= 0.85 && buffers.has('devotion-loop');
     const src = ac.createBufferSource();
     src.buffer = useLoopDirectly ? buffers.get('devotion-loop') : spinupBuf;
@@ -542,7 +630,7 @@ export function createAudio() {
       lastTick: tick ?? 0,
       phase: useLoopDirectly ? 'loop' : 'spinup',
       stopped: false,
-      timer: setTimeout(() => stopDevoLoop(ownerKey), 240),
+      timer: setTimeout(() => stopDevoLoop(ownerKey), 340),
     };
     devoLoops.set(ownerKey, entry);
 
@@ -554,7 +642,6 @@ export function createAudio() {
       };
     }
 
-    // Offset into spinup proportionally if already partially spun up
     const offsetSec = !useLoopDirectly && spin > 0.15 ? Math.min(spinupBuf.duration * 0.65, spin * 1.6) : 0;
     src.start(now, offsetSec);
     return true;
@@ -579,7 +666,7 @@ export function createAudio() {
     stopAllDevoLoops(ac);
   }
 
-  // ---- Procedural fallback (used only before .wav finishes decoding) ----
+  // ---- Minimal fallback (ONLY used if fetch is unavailable or a WAV genuinely failed to load) ----
 
   function getNoiseBuffer(ac) {
     if (noiseBuffer && noiseBuffer.sampleRate === ac.sampleRate) return noiseBuffer;
@@ -636,7 +723,7 @@ export function createAudio() {
 
     if (trackKey) {
       stopChannel(trackKey, ac);
-      const entry = { src: osc, env };
+      const entry = { src: osc, env, startAt: t0 };
       activeChannels.set(trackKey, entry);
       osc.onended = () => {
         if (activeChannels.get(trackKey) === entry) {
@@ -659,34 +746,9 @@ export function createAudio() {
     } else if (name === 'shotgun' || name === 'shotgun-choked') {
       fallbackTone(ac, { type: 'sine', freq: 135, freqEnd: 36, dur: 0.18, gain: 0.34 * gScale });
       fallbackNoise(ac, { dur: 0.15, filterType: 'lowpass', freq: 1900, freqEnd: 320, gain: 0.28 * gScale });
-    } else if (name === 'choke-charge') {
-      fallbackTone(ac, { type: 'sine', freq: 320, freqEnd: 780, dur: 1.0, gain: 0.06 * gScale, attack: 0.06, trackKey });
-    } else if (name === 'sentinel-amp') {
-      fallbackTone(ac, { type: 'sawtooth', freq: 290, freqEnd: 38, dur: 0.28, gain: 0.32 * gScale });
-      fallbackTone(ac, { type: 'square', freq: 2200, freqEnd: 720, dur: 0.14, gain: 0.18 * gScale });
-      fallbackNoise(ac, { dur: 0.20, filterType: 'highpass', freq: 2400, gain: 0.28 * gScale });
-    } else if (name === 'sniper') {
+    } else if (name === 'sentinel-amp' || name === 'sniper') {
       fallbackTone(ac, { type: 'sawtooth', freq: 240, freqEnd: 42, dur: 0.22, gain: 0.28 * gScale });
       fallbackNoise(ac, { dur: 0.16, filterType: 'highpass', freq: 2200, gain: 0.26 * gScale });
-    } else if (name === 'sentinel-charge') {
-      fallbackTone(ac, { type: 'sawtooth', freq: 240, freqEnd: 720, dur: 2.3, gain: 0.10 * gScale, attack: 0.06, trackKey });
-    } else if (name === 'amp-ready') {
-      fallbackTone(ac, { type: 'sawtooth', freq: 340, freqEnd: 880, dur: 0.09, gain: 0.14 });
-      fallbackTone(ac, { type: 'sine', freq: 659.25, dur: 0.20, gain: 0.16, delay: 0.08 });
-      fallbackTone(ac, { type: 'sine', freq: 1318.5, dur: 0.28, gain: 0.18, delay: 0.13 });
-    } else if (name.startsWith('reload')) {
-      fallbackTone(ac, { type: 'triangle', freq: 1400, freqEnd: 900, dur: 0.04, gain: 0.12 * gScale, delay: 0 });
-      fallbackTone(ac, { type: 'triangle', freq: 360, freqEnd: 180, dur: 0.05, gain: 0.14 * gScale, delay: 0.18 });
-      fallbackTone(ac, { type: 'sine', freq: 1900, freqEnd: 1300, dur: 0.045, gain: 0.13 * gScale, delay: 0.34, trackKey });
-    } else if (name === 'heal-cell' || name === 'heal-battery' || name === 'heal-medkit') {
-      const dur = name === 'heal-cell' ? 2.6 : 4.4;
-      const f0 = name === 'heal-medkit' ? 220 : 160;
-      const f1 = name === 'heal-medkit' ? 350 : 420;
-      fallbackTone(ac, { type: 'sine', freq: f0, freqEnd: f1, dur, gain: 0.10 * gScale, attack: 0.08, trackKey });
-    } else if (name.endsWith('-done') || name === 'heal-done') {
-      fallbackTone(ac, { type: 'sine', freq: 587.33, dur: 0.16, gain: 0.14, delay: 0 });
-      fallbackTone(ac, { type: 'sine', freq: 880, dur: 0.20, gain: 0.15, delay: 0.05 });
-      fallbackTone(ac, { type: 'sine', freq: 1174.66, dur: 0.25, gain: 0.15, delay: 0.10 });
     } else if (name === 'ar') {
       fallbackTone(ac, { type: 'triangle', freq: 215, freqEnd: 78, dur: 0.068, gain: 0.20 * gScale });
       fallbackNoise(ac, { dur: 0.058, filterType: 'bandpass', freq: 1500, freqEnd: 600, gain: 0.18 * gScale });
@@ -703,42 +765,21 @@ export function createAudio() {
       fallbackTone(ac, { type: 'sine', freq: 140, freqEnd: 42, dur: 0.28, gain: 0.28 });
       fallbackTone(ac, { type: 'sine', freq: 784, dur: 0.20, gain: 0.14, delay: 0.03 });
       fallbackTone(ac, { type: 'sine', freq: 1046.5, dur: 0.26, gain: 0.15, delay: 0.08 });
-    } else if (name === 'slide') {
-      fallbackNoise(ac, { dur: 0.18, filterType: 'bandpass', freq: 900, freqEnd: 300, q: 1.5, gain: 0.08 });
-    } else if (name === 'jump' || name === 'land') {
-      fallbackTone(ac, { type: 'sine', freq: 110, freqEnd: 65, dur: 0.05, gain: 0.08 });
-    } else if (name === 'dash') {
-      fallbackNoise(ac, { dur: 0.14, filterType: 'bandpass', freq: 650, freqEnd: 2400, q: 1.4, gain: 0.18 });
-      fallbackTone(ac, { type: 'sine', freq: 260, freqEnd: 740, dur: 0.11, gain: 0.14 });
-    } else if (name === 'phase' || name === 'phase-pre' || name === 'phase-end') {
-      fallbackTone(ac, { type: 'sine', freq: 300, freqEnd: 820, dur: 0.26, gain: 0.16 });
-      fallbackNoise(ac, { dur: 0.22, filterType: 'bandpass', freq: 1400, freqEnd: 520, q: 2.6, gain: 0.12 });
-    } else if (name === 'scan' || name === 'scan-acquire') {
-      fallbackTone(ac, { type: 'sine', freq: 190, freqEnd: 56, dur: 0.34, gain: 0.22 });
-      fallbackTone(ac, { type: 'triangle', freq: 720, freqEnd: 1180, dur: 0.26, gain: 0.12, delay: 0.02 });
-    } else if (name === 'dome' || name === 'dome-end') {
-      fallbackTone(ac, { type: 'sawtooth', freq: 110, freqEnd: 280, dur: 0.26, gain: 0.15 });
-      fallbackTone(ac, { type: 'sine', freq: 220, freqEnd: 440, dur: 0.28, gain: 0.14, delay: 0.04 });
-    } else if (name === 'smoke' || name === 'smoke-pop') {
-      fallbackTone(ac, { type: 'triangle', freq: 260, freqEnd: 88, dur: 0.085, gain: 0.18 });
-      fallbackNoise(ac, { dur: 0.30, filterType: 'bandpass', freq: 1850, freqEnd: 720, gain: 0.16, delay: 0.05 });
-    } else if (name === 'snare' || name === 'snare-hit') {
-      fallbackTone(ac, { type: 'sawtooth', freq: 880, freqEnd: 320, dur: 0.14, gain: 0.14 });
-      fallbackNoise(ac, { dur: 0.12, filterType: 'highpass', freq: 2600, q: 2.0, gain: 0.12 });
-    } else if (name === 'ampwall' || name === 'ampwall-break') {
-      fallbackTone(ac, { type: 'triangle', freq: 160, freqEnd: 70, dur: 0.10, gain: 0.20 });
-      fallbackTone(ac, { type: 'sine', freq: 320, freqEnd: 740, dur: 0.22, gain: 0.14, delay: 0.06 });
+    } else if (name === 'sentinel-charge' || name === 'heal-cell' || name === 'heal-battery' || name === 'heal-medkit') {
+      fallbackTone(ac, { type: 'sine', freq: 180, freqEnd: 420, dur: 2.0, gain: 0.08 * gScale, attack: 0.06, trackKey });
     }
   }
 
   function trigger(ac, name, opts = {}) {
-    if (!playSample(ac, name, opts)) {
-      if (opts.fallbackName && playSample(ac, opts.fallbackName, opts)) return;
-      playFallback(ac, name, opts.gain ?? 1.0, opts.rate ?? 1.0, opts.trackKey ?? null);
-    }
+    if (playSample(ac, name, opts)) return;
+    if (opts.fallbackName && playSample(ac, opts.fallbackName, opts)) return;
+    // Never blast cheesy synth beeps while real client WAVs are still fetching/decoding!
+    // Only fall back procedurally if fetch is unavailable or that asset actually failed.
+    if (fetchStarted && !failedNames.has(name)) return;
+    playFallback(ac, name, opts.gain ?? 1.0, opts.rate ?? 1.0, opts.trackKey ?? null);
   }
 
-  // ---- State-transition trackers (Choke hum, Movement slide/land, Wraith Phase, Dome/Smoke/Ampwall) ----
+  // ---- State-transition trackers ----
 
   function updateChokeHum(ac, state) {
     const tanks = state?.tanks;
@@ -783,14 +824,21 @@ export function createAudio() {
       const curPhased = !!t.phased;
       const curTacPhase = t.tactical?.phase ?? 'ready';
       const curGunShield = !!t.gunShieldActive;
+      const curSpin = Number(t.spin) || 0;
       const isFocus = !isSquad || idx === focusIdx;
       const foleyScale = isFocus ? 1.0 : 0.35;
 
       if (prev && t.alive) {
-        // Slide loop & stand-up slide-end (no slide-end if jumping out of slide!)
+        // Slide loop gently fades in AFTER 0.22s (zero double-layering with slide.wav at t=0!)
         if (prev.state !== 'slide' && curState === 'slide') {
           if (buffers.has('slide-loop') && isFocus) {
-            playSample(ac, 'slide-loop', { gain: foleyScale, loop: true, fadeInSec: 0.06, trackKey: `slide_${idx}` });
+            playSample(ac, 'slide-loop', {
+              gain: foleyScale,
+              loop: true,
+              delaySec: 0.22,
+              fadeInSec: 0.08,
+              trackKey: `slide_${idx}`,
+            });
           }
         } else if (prev.state === 'slide' && curState !== 'slide') {
           stopChannel(`slide_${idx}`, ac, 0.03);
@@ -799,12 +847,17 @@ export function createAudio() {
           }
         }
 
-        // Landing from airborne state -> natural concrete land thud
+        // Stop Devotion spinup/loop promptly if tank.spin begins decaying (trigger released!)
+        if (devoLoops.has(idx) && prev.spin > 0.02 && curSpin < prev.spin - 0.005) {
+          stopDevoLoop(idx, ac);
+        }
+
+        // Landing from airborne state -> subtle concrete land thud
         if (prev.state === 'air' && curState !== 'air' && canPlay(`land_${idx}`, 0.20, ac)) {
           trigger(ac, 'land', { gain: foleyScale, jitter: 0.02 });
         }
 
-        // Wraith multi-phase void shift: windup -> phase-pre, active -> phase-loop, exit -> phase-end
+        // Wraith multi-phase void shift
         if (t.heroId === 'wraith') {
           if (prev.tacPhase !== 'windup' && curTacPhase === 'windup') {
             if (canPlay(`phase_pre_${idx}`, 0.25, ac)) {
@@ -830,6 +883,7 @@ export function createAudio() {
       } else if (prev && !t.alive) {
         stopChannel(`slide_${idx}`, ac, 0.02);
         stopChannel(`phase_${idx}`, ac, 0.03);
+        stopDevoLoop(idx, ac);
       }
 
       prevTankState.set(idx, {
@@ -837,6 +891,7 @@ export function createAudio() {
         phased: curPhased,
         tacPhase: curTacPhase,
         gunShield: curGunShield,
+        spin: curSpin,
         alive: !!t.alive,
       });
     }
@@ -856,7 +911,7 @@ export function createAudio() {
     prevDomeIds.clear();
     for (const id of curDomes) prevDomeIds.add(id);
 
-    // Track Bangalore Smoke Canister launch -> smoke.wav (launcher thump!)
+    // Track Bangalore Smoke Canister launch -> smoke.wav
     const curSmokeGadgets = new Set();
     if (Array.isArray(state.gadgets)) {
       for (const g of state.gadgets) {
@@ -889,7 +944,7 @@ export function createAudio() {
     for (const [id, tl] of curAmpwalls.entries()) prevAmpwallState.set(id, tl);
   }
 
-  // ---- Event-level handlers with smart rate-limiting ----
+  // ---- Event-level handlers ----
 
   function playShot(ac, ev, isSquad, prevFocusChoke = 0, tick = 0) {
     const weapon = ev.weaponId ?? ev.weapon ?? 'flatline';
@@ -907,12 +962,12 @@ export function createAudio() {
 
     const gScale = isSquad ? 0.78 : 1.0;
 
-    // R-99: crisp r99-first + seamless continuous smg-loop -> smg-tail on release!
+    // R-99: r99-first @ t=0 + smg-loop @ t+55ms -> smg-tail on release!
     if (sampleName === 'smg' && touchSmgLoop(ac, ownerKey, gScale, tick)) {
       return;
     }
 
-    // Devotion: crisp 1-tap lmg, then devotion-spinup -> devotion-loop on sustained hold!
+    // Devotion: crisp 1-tap lmg, then continuous devotion-spinup -> devotion-loop!
     if (sampleName === 'lmg' && touchDevoFire(ac, ownerKey, gScale, tick, Number(ev.spin) || 0)) {
       return;
     }
@@ -953,15 +1008,19 @@ export function createAudio() {
 
   function playHealStart(ac, ev, isSquad) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
-    const sampleName = HEAL_CHANNEL_SFX[ev.healKind ?? ev.item] ?? 'heal-cell';
+    const healKind = ev.healKind ?? ev.item ?? 'cell';
+    const sampleName = HEAL_CHANNEL_SFX[healKind] ?? 'heal-cell';
     const gain = isSquad && tankIdx !== 0 ? 0.40 : 1.0;
-    trigger(ac, sampleName, { gain, trackKey: `heal_${tankIdx}` });
+    // Loop cell (1.73s vs 3.0s) & battery (3.99s vs 5.0s) cleanly until healDone/healCancel stops it!
+    const shouldLoop = healKind === 'cell' || healKind === 'battery';
+    trigger(ac, sampleName, { gain, loop: shouldLoop, fadeInSec: 0.015, trackKey: `heal_${tankIdx}` });
   }
 
   function playAmpStart(ac, ev, isSquad) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
     const gain = isSquad && tankIdx !== 0 ? 0.42 : 1.0;
-    trigger(ac, 'sentinel-charge', { gain, trackKey: `amp_${tankIdx}` });
+    // Start 4.20s client sentinel-charge master at offset 1.65s so final 2.55s climax lands right on amp-ready at 2.5s!
+    trigger(ac, 'sentinel-charge', { gain, offsetSec: 1.65, fadeInSec: 0.03, trackKey: `amp_${tankIdx}` });
   }
 
   function playAmpReady(ac, ev) {
@@ -1037,7 +1096,6 @@ export function createAudio() {
     if (kind === 'scan') {
       if (!canPlay('tac_scan', 0.18, ac)) return;
       trigger(ac, 'scan', { gain: gScale });
-      // Trigger Bloodhound scan-acquire sting if any enemy or target was freshly revealed!
       const detected =
         (state?.tanks?.some((t) => t.alive && t.team !== ev?.side && (t.scanRevealTicks ?? 0) >= 50)) ||
         (state?.targets?.some((tg) => tg.alive && (tg.scanRevealTicks ?? 0) >= 50));
@@ -1160,12 +1218,11 @@ export function createAudio() {
 
     const isSquad = (state?.tanks?.length ?? 0) > 2;
 
-    // Snapshot previous choke before updating so choked Peacekeeper shots pick shotgun-choked.wav
     const prevFocusChoke = lastFocusChoke;
     updateChokeHum(ac, state);
     updateTankTransitions(ac, state, isSquad);
 
-    // Stop idle R-99 / Devotion continuous loops
+    // Stop idle R-99 (>= 3 ticks / 150ms) and Devotion (>= 6 ticks / 300ms for 300 RPM safety!) loops
     if ((smgLoops.size > 0 || devoLoops.size > 0) && tick != null) {
       const firedR99Owners = new Set();
       const firedDevoOwners = new Set();
@@ -1181,14 +1238,14 @@ export function createAudio() {
       for (const [ownerKey, entry] of Array.from(smgLoops.entries())) {
         if (firedR99Owners.has(ownerKey)) continue;
         const tank = typeof ownerKey === 'number' ? state?.tanks?.[ownerKey] : null;
-        if ((tank && (!tank.alive || tank.reloadTicks > 0)) || tick - entry.lastTick >= 2) {
+        if ((tank && (!tank.alive || tank.reloadTicks > 0)) || tick - entry.lastTick >= 3) {
           stopSmgLoop(ownerKey, true, ac);
         }
       }
       for (const [ownerKey, entry] of Array.from(devoLoops.entries())) {
         if (firedDevoOwners.has(ownerKey)) continue;
         const tank = typeof ownerKey === 'number' ? state?.tanks?.[ownerKey] : null;
-        if ((tank && (!tank.alive || tank.reloadTicks > 0)) || tick - entry.lastTick >= 4) {
+        if ((tank && (!tank.alive || tank.reloadTicks > 0)) || tick - entry.lastTick >= 6) {
           stopDevoLoop(ownerKey, ac);
         }
       }
@@ -1221,7 +1278,6 @@ export function createAudio() {
     }
     const ordered = high.length > 0 ? high.concat(low) : list;
 
-    // Hard per-call voice budget to prevent distortion on hectic 3v3 ticks
     let budget = isSquad ? 6 : 7;
     let shotsThisTick = 0;
     const maxShotsPerTick = isSquad ? 2 : 3;
