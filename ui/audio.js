@@ -1,0 +1,482 @@
+// Apex Tanks S3 v0.4 Audio Engine
+// Plays real .wav SFX assets from ./assets/sfx/<name>.wav via Web Audio API
+// with DynamicsCompressorNode mastering, natural pitch jitter, 3v3 rate-limiting,
+// and a clean procedural Web Audio fallback while buffers are decoding.
+
+const SFX_NAMES = [
+  'ar',
+  'smg',
+  'shotgun',
+  'sniper',
+  'pistol',
+  'shield-crack',
+  'hit-shield',
+  'hit-flesh',
+  'kill',
+  'heal-done',
+  'slide',
+  'jump',
+  'dash',
+  'phase',
+  'scan',
+  'dome',
+  'smoke',
+  'snare',
+  'ampwall',
+];
+
+const SFX_BASE_URL = './assets/sfx/';
+
+const WEAPON_SFX = {
+  ar: 'ar',
+  smg: 'smg',
+  shotgun: 'shotgun',
+  sniper: 'sniper',
+  pistol: 'pistol',
+};
+
+const HERO_TACTICAL_SFX = {
+  wraith: 'phase',
+  bloodhound: 'scan',
+  gibraltar: 'dome',
+  bangalore: 'smoke',
+  ash: 'snare',
+  rampart: 'ampwall',
+};
+
+const SFX_GAIN = {
+  ar: 0.62,
+  smg: 0.50,
+  shotgun: 0.84,
+  sniper: 0.90,
+  pistol: 0.72,
+  'shield-crack': 0.98,
+  'hit-shield': 0.56,
+  'hit-flesh': 0.58,
+  kill: 0.92,
+  'heal-done': 0.76,
+  slide: 0.54,
+  jump: 0.44,
+  dash: 0.70,
+  phase: 0.74,
+  scan: 0.78,
+  dome: 0.76,
+  smoke: 0.72,
+  snare: 0.72,
+  ampwall: 0.76,
+};
+
+const MASTER_GAIN = 0.62;
+
+export function createAudio() {
+  let ctx = null;
+  let masterGain = null;
+  let compressor = null;
+  let noiseBuffer = null;
+  let muted = false;
+  let lastTick = -1;
+  let preloadStarted = false;
+
+  // Decoded AudioBuffer cache keyed by SFX name
+  const buffers = new Map();
+  // Per-key rate limiter timestamps (in audioContext seconds)
+  const lastPlayed = new Map();
+
+  function getAudioContextCtor() {
+    if (typeof window === 'undefined') return null;
+    return window.AudioContext || window.webkitAudioContext || null;
+  }
+
+  function preloadAll(ac) {
+    if (preloadStarted || !ac || typeof fetch !== 'function') return;
+    preloadStarted = true;
+
+    for (const name of SFX_NAMES) {
+      const url = `${SFX_BASE_URL}${name}.wav`;
+      fetch(url)
+        .then((res) => (res.ok ? res.arrayBuffer() : null))
+        .then((arr) => {
+          if (!arr || !ctx) return null;
+          return ctx.decodeAudioData(arr.slice(0));
+        })
+        .then((decoded) => {
+          if (decoded) buffers.set(name, decoded);
+        })
+        .catch(() => {
+          // Silently fall back to procedural Web Audio if asset is unavailable
+        });
+    }
+  }
+
+  function initContext() {
+    const AudioCtx = getAudioContextCtor();
+    if (!AudioCtx) return null;
+
+    if (!ctx) {
+      try {
+        ctx = new AudioCtx();
+        compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -12;
+        compressor.knee.value = 16;
+        compressor.ratio.value = 6;
+        compressor.attack.value = 0.002;
+        compressor.release.value = 0.11;
+
+        masterGain = ctx.createGain();
+        masterGain.gain.value = muted ? 0 : MASTER_GAIN;
+
+        compressor.connect(masterGain);
+        masterGain.connect(ctx.destination);
+      } catch {
+        ctx = null;
+        return null;
+      }
+    }
+
+    preloadAll(ctx);
+    return ctx;
+  }
+
+  function ensureContext() {
+    if (muted) return null;
+    const ac = initContext();
+    if (!ac) return null;
+
+    if (ac.state === 'suspended') {
+      ac.resume().catch(() => {});
+    }
+    return ac.state === 'running' ? ac : null;
+  }
+
+  function canPlay(key, minGapSec, ac) {
+    const now = ac.currentTime;
+    const prev = lastPlayed.get(key) ?? -10;
+    if (now - prev < minGapSec) return false;
+    lastPlayed.set(key, now);
+    return true;
+  }
+
+  function playSample(ac, name, { gain = 1.0, jitter = 0, rate = 1.0 } = {}) {
+    const buf = buffers.get(name);
+    if (!buf) return false;
+
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    const pitchJitter = jitter > 0 ? 1 + (Math.random() * 2 - 1) * jitter : 1;
+    src.playbackRate.value = Math.max(0.5, Math.min(2.0, rate * pitchJitter));
+
+    const env = ac.createGain();
+    env.gain.value = (SFX_GAIN[name] ?? 0.7) * gain;
+
+    src.connect(env);
+    env.connect(compressor);
+    src.start(ac.currentTime);
+    return true;
+  }
+
+  // ---- Procedural fallback (used only before .wav finishes decoding) ----
+
+  function getNoiseBuffer(ac) {
+    if (noiseBuffer && noiseBuffer.sampleRate === ac.sampleRate) return noiseBuffer;
+    const len = Math.floor(ac.sampleRate * 0.5);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    noiseBuffer = buf;
+    return buf;
+  }
+
+  function fallbackNoise(ac, { dur, filterType = 'bandpass', freq = 1000, freqEnd = null, q = 1.2, gain = 0.22, delay = 0 }) {
+    const t0 = ac.currentTime + delay;
+    const src = ac.createBufferSource();
+    src.buffer = getNoiseBuffer(ac);
+
+    const filter = ac.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(freq, t0);
+    if (freqEnd !== null) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t0 + dur);
+    }
+    filter.Q.value = q;
+
+    const env = ac.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(gain, t0 + Math.min(0.005, dur * 0.2));
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    src.connect(filter);
+    filter.connect(env);
+    env.connect(compressor);
+
+    src.start(t0);
+    src.stop(t0 + dur + 0.01);
+  }
+
+  function fallbackTone(ac, { type = 'sine', freq = 440, freqEnd = null, dur = 0.1, gain = 0.18, delay = 0, attack = 0.004 }) {
+    const t0 = ac.currentTime + delay;
+    const osc = ac.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (freqEnd !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(25, freqEnd), t0 + dur);
+    }
+
+    const env = ac.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.linearRampToValueAtTime(gain, t0 + Math.min(attack, dur * 0.4));
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    osc.connect(env);
+    env.connect(compressor);
+
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.01);
+  }
+
+  function playFallback(ac, name, gScale = 1.0) {
+    if (name === 'smg') {
+      fallbackNoise(ac, { dur: 0.04, filterType: 'highpass', freq: 1900, gain: 0.15 * gScale });
+      fallbackTone(ac, { type: 'triangle', freq: 340, freqEnd: 130, dur: 0.036, gain: 0.14 * gScale });
+    } else if (name === 'shotgun') {
+      fallbackTone(ac, { type: 'sine', freq: 135, freqEnd: 36, dur: 0.18, gain: 0.34 * gScale });
+      fallbackNoise(ac, { dur: 0.15, filterType: 'lowpass', freq: 1900, freqEnd: 320, gain: 0.28 * gScale });
+    } else if (name === 'sniper') {
+      fallbackTone(ac, { type: 'sawtooth', freq: 240, freqEnd: 42, dur: 0.22, gain: 0.28 * gScale });
+      fallbackNoise(ac, { dur: 0.16, filterType: 'highpass', freq: 2200, gain: 0.26 * gScale });
+    } else if (name === 'pistol') {
+      fallbackTone(ac, { type: 'triangle', freq: 580, freqEnd: 145, dur: 0.085, gain: 0.24 * gScale });
+      fallbackNoise(ac, { dur: 0.06, filterType: 'bandpass', freq: 2000, freqEnd: 850, q: 1.6, gain: 0.20 * gScale });
+    } else if (name === 'ar') {
+      fallbackTone(ac, { type: 'triangle', freq: 215, freqEnd: 78, dur: 0.068, gain: 0.20 * gScale });
+      fallbackNoise(ac, { dur: 0.058, filterType: 'bandpass', freq: 1500, freqEnd: 600, gain: 0.18 * gScale });
+    } else if (name === 'shield-crack') {
+      [2200, 3200, 4400].forEach((f, idx) => {
+        fallbackTone(ac, { type: 'triangle', freq: f, freqEnd: f * 0.88, dur: 0.16, gain: 0.15, delay: idx * 0.015 });
+      });
+      fallbackNoise(ac, { dur: 0.15, filterType: 'highpass', freq: 3600, gain: 0.22 });
+    } else if (name === 'hit-shield') {
+      fallbackTone(ac, { type: 'sine', freq: 1680, freqEnd: 1120, dur: 0.032, gain: 0.14 });
+    } else if (name === 'hit-flesh') {
+      fallbackTone(ac, { type: 'triangle', freq: 620, freqEnd: 260, dur: 0.038, gain: 0.15 });
+    } else if (name === 'kill') {
+      fallbackTone(ac, { type: 'sine', freq: 140, freqEnd: 42, dur: 0.28, gain: 0.28 });
+      fallbackTone(ac, { type: 'sine', freq: 784, dur: 0.20, gain: 0.14, delay: 0.03 });
+      fallbackTone(ac, { type: 'sine', freq: 1046.5, dur: 0.26, gain: 0.15, delay: 0.08 });
+    } else if (name === 'heal-done') {
+      fallbackTone(ac, { type: 'sine', freq: 587.33, dur: 0.16, gain: 0.14, delay: 0 });
+      fallbackTone(ac, { type: 'sine', freq: 880, dur: 0.20, gain: 0.15, delay: 0.05 });
+      fallbackTone(ac, { type: 'sine', freq: 1174.66, dur: 0.25, gain: 0.15, delay: 0.10 });
+    } else if (name === 'slide') {
+      fallbackNoise(ac, { dur: 0.18, filterType: 'bandpass', freq: 1100, freqEnd: 300, q: 1.5, gain: 0.15 });
+    } else if (name === 'jump') {
+      fallbackTone(ac, { type: 'sine', freq: 150, freqEnd: 320, dur: 0.065, gain: 0.12 });
+      fallbackNoise(ac, { dur: 0.08, filterType: 'bandpass', freq: 900, freqEnd: 1800, gain: 0.10 });
+    } else if (name === 'dash') {
+      fallbackNoise(ac, { dur: 0.14, filterType: 'bandpass', freq: 650, freqEnd: 2400, q: 1.4, gain: 0.18 });
+      fallbackTone(ac, { type: 'sine', freq: 260, freqEnd: 740, dur: 0.11, gain: 0.14 });
+    } else if (name === 'phase') {
+      fallbackTone(ac, { type: 'sine', freq: 300, freqEnd: 820, dur: 0.26, gain: 0.16 });
+      fallbackNoise(ac, { dur: 0.22, filterType: 'bandpass', freq: 1400, freqEnd: 520, q: 2.6, gain: 0.12 });
+    } else if (name === 'scan') {
+      fallbackTone(ac, { type: 'sine', freq: 190, freqEnd: 56, dur: 0.34, gain: 0.22 });
+      fallbackTone(ac, { type: 'triangle', freq: 720, freqEnd: 1180, dur: 0.26, gain: 0.12, delay: 0.02 });
+    } else if (name === 'dome') {
+      fallbackTone(ac, { type: 'sawtooth', freq: 110, freqEnd: 280, dur: 0.26, gain: 0.15 });
+      fallbackTone(ac, { type: 'sine', freq: 220, freqEnd: 440, dur: 0.28, gain: 0.14, delay: 0.04 });
+    } else if (name === 'smoke') {
+      fallbackTone(ac, { type: 'triangle', freq: 260, freqEnd: 88, dur: 0.085, gain: 0.18 });
+      fallbackNoise(ac, { dur: 0.30, filterType: 'bandpass', freq: 1850, freqEnd: 720, gain: 0.16, delay: 0.05 });
+    } else if (name === 'snare') {
+      fallbackTone(ac, { type: 'sawtooth', freq: 880, freqEnd: 320, dur: 0.14, gain: 0.14 });
+      fallbackNoise(ac, { dur: 0.12, filterType: 'highpass', freq: 2600, q: 2.0, gain: 0.12 });
+    } else if (name === 'ampwall') {
+      fallbackTone(ac, { type: 'triangle', freq: 160, freqEnd: 70, dur: 0.10, gain: 0.20 });
+      fallbackTone(ac, { type: 'sine', freq: 320, freqEnd: 740, dur: 0.22, gain: 0.14, delay: 0.06 });
+    }
+  }
+
+  function trigger(ac, name, opts = {}) {
+    if (!playSample(ac, name, opts)) {
+      playFallback(ac, name, opts.gain ?? 1.0);
+    }
+  }
+
+  // ---- Event-level handlers with smart rate-limiting ----
+
+  function playShot(ac, weapon, ownerKey, isSquad) {
+    // Global shot rate limiter prevents harsh stacking during 3v3 multi-tank firefights
+    if (!canPlay('shot_global', isSquad ? 0.038 : 0.022, ac)) return;
+    const sampleName = WEAPON_SFX[weapon] ?? 'ar';
+    const key = `shot_${sampleName}_${ownerKey ?? 0}`;
+    const minGap =
+      sampleName === 'smg'
+        ? isSquad ? 0.075 : 0.052
+        : sampleName === 'ar'
+          ? isSquad ? 0.075 : 0.06
+          : 0.048;
+    if (!canPlay(key, minGap, ac)) return;
+
+    const gScale = isSquad ? 0.78 : 1.0;
+    // Slight ±3% natural pitch jitter on gunfire for organic realism
+    trigger(ac, sampleName, { gain: gScale, jitter: 0.03 });
+  }
+
+  function playHit(ac, ev) {
+    if (!canPlay('hit', 0.04, ac)) return;
+    const isShield = (ev.shieldDamage ?? ev.shieldDmg ?? 0) > 0 || !!ev.hitShield;
+    const sampleName = isShield ? 'hit-shield' : 'hit-flesh';
+    const rate = ev.amped ? 1.08 : 1.0;
+    trigger(ac, sampleName, { gain: ev.amped ? 1.08 : 1.0, jitter: 0.018, rate });
+  }
+
+  function playCrack(ac) {
+    if (!canPlay('crack', 0.12, ac)) return;
+    trigger(ac, 'shield-crack', { gain: 1.0, jitter: 0.015 });
+  }
+
+  function playHealDone(ac, kind) {
+    if (!canPlay('healDone', 0.15, ac)) return;
+    // Slightly warmer pitch for medkit vs crisp bright shield recharge
+    const rate = kind === 'medkit' || kind === 'hp' ? 0.92 : 1.0;
+    trigger(ac, 'heal-done', { gain: 1.0, rate });
+  }
+
+  function playSlide(ac) {
+    if (!canPlay('slide', 0.16, ac)) return;
+    trigger(ac, 'slide', { gain: 1.0, jitter: 0.025 });
+  }
+
+  function playJump(ac) {
+    if (!canPlay('jump', 0.14, ac)) return;
+    trigger(ac, 'jump', { gain: 1.0, jitter: 0.025 });
+  }
+
+  function playDash(ac) {
+    if (!canPlay('dash', 0.12, ac)) return;
+    trigger(ac, 'dash', { gain: 1.0, jitter: 0.02 });
+  }
+
+  function playTactical(ac, kind) {
+    if (!canPlay(`tac_${kind}`, 0.12, ac)) return;
+    trigger(ac, kind, { gain: 1.0, jitter: 0.015 });
+  }
+
+  function playKill(ac) {
+    if (!canPlay('kill', 0.22, ac)) return;
+    trigger(ac, 'kill', { gain: 1.0 });
+  }
+
+  // ---- Public API (exact contract) ----
+
+  function unlock() {
+    const ac = initContext();
+    if (ac && ac.state === 'suspended') {
+      ac.resume().catch(() => {});
+    }
+  }
+
+  function setMuted(val) {
+    muted = !!val;
+    if (masterGain && ctx) {
+      masterGain.gain.setValueAtTime(muted ? 0 : MASTER_GAIN, ctx.currentTime);
+    }
+  }
+
+  function isMuted() {
+    return muted;
+  }
+
+  function playEvents(events, state) {
+    if (muted || !events || events.length === 0) return;
+
+    const tick = state?.tick;
+    if (tick != null) {
+      if (tick < lastTick) lastTick = -1;
+      if (tick === lastTick) return;
+      lastTick = tick;
+    }
+
+    const ac = ensureContext();
+    if (!ac) return;
+
+    const isSquad = (state?.tanks?.length ?? 0) > 2;
+
+    // Prioritize high-signal combat events (crack, kill, healDone) before rapid gunfire in 3v3
+    const high = [];
+    const low = [];
+    for (const ev of events) {
+      const k = ev.kind ?? ev.type;
+      if (k === 'crack' || k === 'shieldCrack' || k === 'kill' || k === 'death' || k === 'healDone' || k === 'heal_done') {
+        high.push(ev);
+      } else {
+        low.push(ev);
+      }
+    }
+    const ordered = high.length > 0 ? high.concat(low) : events;
+
+    // Hard per-call voice budget to prevent distortion on hectic 3v3 ticks
+    let budget = isSquad ? 5 : 6;
+    let shotsThisTick = 0;
+    const maxShotsPerTick = isSquad ? 2 : 3;
+
+    for (const ev of ordered) {
+      if (budget <= 0) break;
+      const kind = ev.kind ?? ev.type;
+
+      if (kind === 'fire' || kind === 'shot') {
+        if (shotsThisTick >= maxShotsPerTick) continue;
+        playShot(ac, ev.weaponId ?? ev.weapon ?? 'ar', ev.ownerIndex ?? ev.tankIndex ?? ev.side, isSquad);
+        shotsThisTick++;
+        budget--;
+      } else if (kind === 'crack' || kind === 'shieldCrack') {
+        playCrack(ac);
+        budget--;
+      } else if (kind === 'hit' || kind === 'damage') {
+        playHit(ac, ev);
+        budget--;
+      } else if (kind === 'healDone' || kind === 'heal_done') {
+        playHealDone(ac, ev.healKind ?? ev.item);
+        budget--;
+      } else if (kind === 'slide') {
+        playSlide(ac);
+        budget--;
+      } else if (kind === 'jump') {
+        playJump(ac);
+        budget--;
+      } else if (kind === 'dash') {
+        playDash(ac);
+        budget--;
+      } else if (kind === 'snare') {
+        if (ev.phase !== 'armed') {
+          playTactical(ac, 'snare');
+          budget--;
+        }
+      } else if (
+        kind === 'phase' ||
+        kind === 'scan' ||
+        kind === 'dome' ||
+        kind === 'smoke' ||
+        kind === 'ampwall'
+      ) {
+        playTactical(ac, kind);
+        budget--;
+      } else if (kind === 'tactical' && ev.hero) {
+        const mapped = HERO_TACTICAL_SFX[ev.hero];
+        if (mapped) {
+          playTactical(ac, mapped);
+          budget--;
+        }
+      } else if (kind === 'kill' || kind === 'death') {
+        playKill(ac);
+        budget--;
+      }
+    }
+  }
+
+  return {
+    setMuted,
+    isMuted,
+    unlock,
+    playEvents,
+  };
+}
