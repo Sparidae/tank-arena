@@ -386,11 +386,18 @@ export function createAudio() {
 
     const env = ac.createGain();
     const peakGain = (SFX_GAIN[name] ?? 0.7) * gain;
-    const t0 = ac.currentTime + delaySec;
+    const now = ac.currentTime;
+    const t0 = now + delaySec;
 
     if (fadeInSec > 0 && typeof env.gain.setValueAtTime === 'function' && typeof env.gain.linearRampToValueAtTime === 'function') {
+      env.gain.value = 0.0001;
+      if (delaySec > 0) env.gain.setValueAtTime(0.0001, now);
       env.gain.setValueAtTime(0.0001, t0);
       env.gain.linearRampToValueAtTime(peakGain, t0 + fadeInSec);
+    } else if (delaySec > 0 && typeof env.gain.setValueAtTime === 'function') {
+      env.gain.value = 0.0001;
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.setValueAtTime(peakGain, t0);
     } else {
       env.gain.value = peakGain;
     }
@@ -424,21 +431,32 @@ export function createAudio() {
   function fadeOutAndStop(src, env, fadeSec = 0.04, ac = ctx, startAt = 0) {
     try {
       const now = ac ? ac.currentTime : 0;
-      const t = Math.max(now, startAt || 0);
       const param = env?.gain;
+      if (startAt && startAt > now) {
+        // Voice has not started yet (e.g. jump-cancelled slide before +0.22s): cancel silently
+        if (param) {
+          if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
+          if (typeof param.setValueAtTime === 'function') param.setValueAtTime(0.0001, now);
+          param.value = 0.0001;
+        }
+        if (src && typeof src.stop === 'function') {
+          src.stop(startAt);
+        }
+        return;
+      }
       if (param) {
         if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
         if (typeof param.setValueAtTime === 'function') param.setValueAtTime(Math.max(0.0001, param.value ?? 0.5), now);
         if (typeof param.linearRampToValueAtTime === 'function') {
-          param.linearRampToValueAtTime(0.0001, t + fadeSec);
+          param.linearRampToValueAtTime(0.0001, now + fadeSec);
         } else if (typeof param.exponentialRampToValueAtTime === 'function') {
-          param.exponentialRampToValueAtTime(0.0001, t + fadeSec);
+          param.exponentialRampToValueAtTime(0.0001, now + fadeSec);
         } else {
           param.value = 0;
         }
       }
       if (src && typeof src.stop === 'function') {
-        src.stop(t + fadeSec + 0.006);
+        src.stop(now + fadeSec + 0.006);
       }
     } catch {
       // Ignore already-stopped source errors
@@ -516,6 +534,8 @@ export function createAudio() {
     const env = ac.createGain();
     const peakGain = (SFX_GAIN['smg-loop'] ?? 0.54) * gScale;
     if (typeof env.gain.setValueAtTime === 'function' && typeof env.gain.linearRampToValueAtTime === 'function') {
+      env.gain.value = 0.0001;
+      if (loopStartAt > now) env.gain.setValueAtTime(0.0001, now);
       env.gain.setValueAtTime(0.0001, loopStartAt);
       env.gain.linearRampToValueAtTime(peakGain, loopStartAt + 0.012);
     } else {
