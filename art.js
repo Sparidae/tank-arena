@@ -411,7 +411,7 @@ function markings(game,box,rand) {
 }
 
 function tank(t, wide) {
-  const [deep,shadow,base,light,shine] = palettes[t.id] ?? palettes[0]
+  const [deep,shadow,base,light,shine] = palettes[t.team ?? t.id] ?? palettes[0]
   const box = (x,y,w,h,color) => rect(ctx,x,y,w,h,color)
   const x = Math.round(t.x), y = Math.round(t.y)
   ctx.save()
@@ -481,7 +481,7 @@ export function effects(game) {
 }
 
 function nameTag(t, text, w, h, wide) {
-  const color = (palettes[t.id] ?? palettes[0])[3]
+  const color = (palettes[t.team ?? t.id] ?? palettes[0])[3]
   const fontSize = Math.round(Math.max(18, Math.min(34, w/72)))
   const padX = Math.round(fontSize*0.48)
   const pillH = Math.round(fontSize*1.42)
@@ -516,7 +516,7 @@ export function draw(game, dt, labels) {
   const wide = game.rules.width>2800
   for (const t of game.tanks) if (t.alive) tank(t, wide)
   for (const b of game.bullets) {
-    const colors = palettes[b.owner] ?? palettes[0]
+    const colors = palettes[b.team ?? b.owner] ?? palettes[0]
     for (let i=3; i>=1; i--) {
       rect(ctx,b.x-3-b.vx*i*0.016,b.y-3-b.vy*i*0.016,6,6,colors[3]+'a0')
     }
@@ -534,6 +534,9 @@ export function draw(game, dt, labels) {
   })
   if (labels) {
     const { width: w, height: h } = game.rules
-    for (const t of game.tanks) if (t.alive && labels[t.id]) nameTag(t, labels[t.id], w, h, wide)
+    for (const t of game.tanks) {
+      const label = labels[t.team ?? t.id] ?? labels[t.id]
+      if (t.alive && label) nameTag(t, label, w, h, wide)
+    }
   }
 }

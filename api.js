@@ -160,6 +160,9 @@ async function staticApi(path, data) {
     if (!data || !Array.isArray(data.players) || data.players.length < 2 || data.players.length > 4) {
       throw new Error('大乱斗需要 2 到 4 名选手')
     }
+    const teamSize = data.teamSize ?? 1
+    if (teamSize !== 1 && teamSize !== 2) throw new Error('无效的组队规模')
+    if (teamSize === 2 && data.players.length !== 4) throw new Error('2v2v2v2 模式需要恰好 4 名选手')
     const sources = await loadStaticJson('sources.json')
     const list = data.players.map(ref => typeof ref === 'string' ? sources[ref] : ref?.source)
     if (list.some(s => !s)) throw new Error('请从脚本列表中选择对战双方')
@@ -171,9 +174,10 @@ async function staticApi(path, data) {
       round: Number.isInteger(data.round) && data.round > 0 ? data.round : 1,
       complexity: data.complexity ?? 'standard',
       brawl: true,
-      players: list.length
+      players: list.length,
+      ...(teamSize === 2 ? { teamSize: 2 } : {})
     }
-    return runStaticWorker({ type: 'brawl', sources: list, opening }, 8000)
+    return runStaticWorker({ type: 'brawl', sources: list, opening }, teamSize === 2 ? 15000 : 8000)
   }
   throw new Error('静态公开版不支持此操作')
 }

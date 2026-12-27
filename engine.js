@@ -378,8 +378,9 @@ export function createRound(map, round = 1, seed, complexity = 'standard', optio
     if (map==='random') map = seed%maps.length
   }
   const count = brawl ? Math.min(4, Math.max(2, Number.isInteger(options.players) ? options.players : 4)) : 2
+  const teamSize = brawl && Number.isInteger(options?.teamSize) && options.teamSize > 1 ? Math.min(2, options.teamSize) : 1
   const cacheKey = random
-    ? `R:${brawl ? 1 : 0}:${count}:${seed}:${complexity}`
+    ? `R:${brawl ? 1 : 0}:${count}${teamSize > 1 ? `x${teamSize}` : ''}:${seed}:${complexity}`
     : `F:${map}:${(round-1)%5}`
   let tpl = templateCache.get(cacheKey)
   if (tpl) {
@@ -411,32 +412,72 @@ export function createRound(map, round = 1, seed, complexity = 'standard', optio
     let tanks
     if (brawl) {
       const margin = 1.5*cell, spanX = width - 2*margin, spanY = height - 2*margin
-      const baseMin = Math.min(width, height)*0.42
-      let pts = []
-      for (let i = 0; i < count; i++) {
-        let found = null
-        for (let att = 0; att < 300; att++) {
-          const md = att < 200 ? baseMin : baseMin * Math.max(0.76, 1 - Math.floor((att - 175)/25)*0.06)
-          const x = margin + rand(spanX), y = margin + rand(spanY)
-          if (pts.every(p => (x - p.x)**2 + (y - p.y)**2 >= md*md)) { found = { x, y }; break }
+      if (teamSize > 1) {
+        const totalTanks = count * teamSize
+        const thresholds = [0.32, 0.27, 0.22, 0.17].map(f => Math.min(width, height) * f)
+        let pts = null
+        for (const md of thresholds) {
+          const md2 = md * md
+          const cand = []
+          for (let i = 0; i < totalTanks; i++) {
+            let found = null
+            for (let att = 0; att < 150; att++) {
+              const x = margin + rand(spanX), y = margin + rand(spanY)
+              if (cand.every(p => (x - p.x)**2 + (y - p.y)**2 >= md2)) { found = { x, y }; break }
+            }
+            if (!found) break
+            cand.push(found)
+          }
+          if (cand.length === totalTanks) { pts = cand; break }
         }
-        if (!found) { pts = null; break }
-        pts.push(found)
-      }
-      if (!pts) {
-        const halfW = width/2, halfH = height/2
-        pts = [[0,0],[1,1],[1,0],[0,1]].map(([qx, qy]) => ({
-          x: qx*halfW + margin + rand(halfW - 2*margin),
-          y: qy*halfH + margin + rand(halfH - 2*margin)
+        if (!pts) {
+          const cw = spanX / 4, ch = spanY / 2
+          const jx = Math.max(1, Math.floor(cw * 0.6)), jy = Math.max(1, Math.floor(ch * 0.6))
+          pts = []
+          for (let cy = 0; cy < 2; cy++) {
+            for (let cx = 0; cx < 4; cx++) {
+              pts.push({
+                x: margin + cx * cw + cw * 0.2 + rand(jx),
+                y: margin + cy * ch + ch * 0.2 + rand(jy)
+              })
+            }
+          }
+        }
+        for (let i = pts.length - 1; i > 0; i--) {
+          const j = rand(i + 1)
+          ;[pts[i], pts[j]] = [pts[j], pts[i]]
+        }
+        tanks = pts.slice(0, totalTanks).map(({ x, y }, id) => ({
+          id, team: Math.floor(id / teamSize), x, y, angle: rand(2**32)/2**32 * 2*Math.PI, ammo, cooldown: 0, alive: true
+        }))
+      } else {
+        const baseMin = Math.min(width, height)*0.42
+        let pts = []
+        for (let i = 0; i < count; i++) {
+          let found = null
+          for (let att = 0; att < 300; att++) {
+            const md = att < 200 ? baseMin : baseMin * Math.max(0.76, 1 - Math.floor((att - 175)/25)*0.06)
+            const x = margin + rand(spanX), y = margin + rand(spanY)
+            if (pts.every(p => (x - p.x)**2 + (y - p.y)**2 >= md*md)) { found = { x, y }; break }
+          }
+          if (!found) { pts = null; break }
+          pts.push(found)
+        }
+        if (!pts) {
+          const halfW = width/2, halfH = height/2
+          pts = [[0,0],[1,1],[1,0],[0,1]].map(([qx, qy]) => ({
+            x: qx*halfW + margin + rand(halfW - 2*margin),
+            y: qy*halfH + margin + rand(halfH - 2*margin)
+          }))
+        }
+        for (let i = pts.length - 1; i > 0; i--) {
+          const j = rand(i + 1)
+          ;[pts[i], pts[j]] = [pts[j], pts[i]]
+        }
+        tanks = pts.slice(0, count).map(({ x, y }, id) => ({
+          id, x, y, angle: rand(2**32)/2**32 * 2*Math.PI, ammo, cooldown: 0, alive: true
         }))
       }
-      for (let i = pts.length - 1; i > 0; i--) {
-        const j = rand(i + 1)
-        ;[pts[i], pts[j]] = [pts[j], pts[i]]
-      }
-      tanks = pts.slice(0, count).map(({ x, y }, id) => ({
-        id, x, y, angle: rand(2**32)/2**32 * 2*Math.PI, ammo, cooldown: 0, alive: true
-      }))
     } else {
       const y = cell*[rows/2-1,rows/2+1,1.5,rows-1.5,rows/2][(round-1)%5]
       tanks = [0,1].map(id => ({
@@ -446,7 +487,9 @@ export function createRound(map, round = 1, seed, complexity = 'standard', optio
     }
     const surfaces=walls.map(rectangle), polygons=[]
     if (random) fillMap(rand,width,height,tanks,walls,polygons,surfaces,complexity)
-    const roundRules = brawl ? { ...rules, duration: 120, width, height } : { ...rules, width, height }
+    const roundRules = brawl
+      ? { ...rules, duration: 120, width, height, ...(teamSize > 1 ? { teamSize } : {}) }
+      : { ...rules, width, height }
     const grid = buildSurfaceGrid(surfaces, width, height)
     tpl = deepFreezeTemplate({ rules: roundRules, walls, polygons, surfaces, grid, tanks })
     if (templateCache.size >= TEMPLATE_CACHE_MAX) {
@@ -465,6 +508,15 @@ export function observe(game, side) {
     return { map, round, seed, complexity, tick, rules, me: tanks[side], enemy: tanks[1-side], walls, polygons, bullets }
   }
   const me = tanks[side]
+  if (me.team !== undefined) {
+    const enemies = tanks.filter(t => t.team !== me.team).sort((a, b) => {
+      if (a.alive !== b.alive) return a.alive ? -1 : 1
+      return ((a.x-me.x)**2 + (a.y-me.y)**2) - ((b.x-me.x)**2 + (b.y-me.y)**2)
+    })
+    const allies = tanks.filter(t => t.team === me.team && t.id !== me.id)
+    const visibleBullets = bullets.filter(b => b.owner === me.id || b.team !== me.team)
+    return { map, round, seed, complexity, tick, rules, me, enemy: enemies[0], enemies, allies, walls, polygons, bullets: visibleBullets }
+  }
   const enemies = tanks.filter(t => t.id !== side).sort((a, b) => {
     if (a.alive !== b.alive) return a.alive ? -1 : 1
     return ((a.x-me.x)**2 + (a.y-me.y)**2) - ((b.x-me.x)**2 + (b.y-me.y)**2)
@@ -508,6 +560,7 @@ function nearbySurfaces(g, x, y) {
 }
 
 const BOUNCES = Symbol('bounces')
+const isFriendly = (a, b) => a.team !== undefined && a.team === b.team && a.id !== b.id
 function jammed(list, sub) {
   list.push(sub)
   while (list.length && sub - list[0] >= 12) list.shift()
@@ -547,7 +600,8 @@ function shoot(g, t, sub, aliveStart) {
     for (let ti = 0; ti < tanks.length; ti++) {
       const other = tanks[ti]
       if (aliveStart && !aliveStart[other.id]) continue
-      if ((x-other.x)**2 + (y-other.y)**2 <= hitR2 && (other.id !== t.id || armed)) {
+      if (other.id === t.id ? !armed : isFriendly(t, other)) continue
+      if ((x-other.x)**2 + (y-other.y)**2 <= hitR2) {
         other.alive = false
         g.events.push({ type: 'hit', id: other.id, owner: t.id, x: other.x, y: other.y })
         hitTank = true
@@ -555,7 +609,9 @@ function shoot(g, t, sub, aliveStart) {
     }
     if (hitTank) return
   }
-  const bullet = { x, y, vx, vy, owner: t.id, life: lifetime, armed }
+  const bullet = t.team !== undefined
+    ? { x, y, vx, vy, owner: t.id, team: t.team, life: lifetime, armed }
+    : { x, y, vx, vy, owner: t.id, life: lifetime, armed }
   bullet[BOUNCES] = recent
   g.bullets.push(bullet)
   t.ammo--
@@ -680,7 +736,7 @@ function move(g, actions, dt) {
   }
 }
 
-const _aliveNow = [false, false, false, false]
+const _aliveNow = new Array(8).fill(false)
 function projectiles(g, dt, sub) {
   const bullets = g.bullets
   const bLen = bullets.length
@@ -714,11 +770,13 @@ function projectiles(g, dt, sub) {
     }
     if (b.life > 0) {
       b.life = (Math.round(b.life/dt)-1)*dt
+      const ownerTank = tanks[b.owner]
       for (let ti = 0; ti < tLen; ti++) {
         const t = tanks[ti]
         if (!_aliveNow[t.id]) continue
+        if (t.id === b.owner ? !b.armed : isFriendly(ownerTank, t)) continue
         const dx = b.x - t.x, dy = b.y - t.y
-        if (dx*dx + dy*dy <= hitR2 && (t.id !== b.owner || b.armed)) {
+        if (dx*dx + dy*dy <= hitR2) {
           t.alive = false
           g.events.push({ type: 'hit', id: t.id, owner: b.owner, x: t.x, y: t.y })
           b.life = 0
@@ -732,8 +790,19 @@ function projectiles(g, dt, sub) {
 }
 
 function checkWinner(g) {
-  let survivor = -1, aliveCount = 0
   const tanks = g.tanks
+  if (tanks[0]?.team !== undefined) {
+    let survivingTeam = -1, aliveTeams = 0
+    for (let i = 0; i < tanks.length; i++) {
+      const t = tanks[i]
+      if (!t.alive) continue
+      if (aliveTeams === 0) { survivingTeam = t.team; aliveTeams = 1 }
+      else if (t.team !== survivingTeam) return false
+    }
+    g.winner = aliveTeams === 1 ? survivingTeam : -1
+    return true
+  }
+  let survivor = -1, aliveCount = 0
   for (let i = 0; i < tanks.length; i++) {
     const t = tanks[i]
     if (t.alive) { survivor = t.id; aliveCount++ }
@@ -745,7 +814,7 @@ function checkWinner(g) {
   return false
 }
 
-const _aliveStart = [false, false, false, false]
+const _aliveStart = new Array(8).fill(false)
 // All commands belong to the same observation. Resolve all hits in a substep together.
 export function step(g, actions) {
   g.events.length = 0

@@ -46,7 +46,7 @@ const digits = [
   ['0111110','1100011','1100011','1100011','0111111','0000011','0000011','0000011','0111110']
 ]
 let mode = '1v1', savedLevel = 'random'
-let brawlTargetCount = 4, brawlActiveCount = 4, brawlInitialized = false
+let brawlTargetCount = 4, brawlActiveCount = 4, brawlTeamSize = 1, brawlInitialized = false
 let game, memory, score, running, gap, speed=1, elapsed=0
 let sound=true, showNames=false, audio
 let pair, replay, loading, topLoading = false, roundFaults = []
@@ -93,12 +93,39 @@ function brawlPoolIndices() {
   return [...flagships, ...rest]
 }
 
+function syncBrawlAmmoMarkup() {
+  const units = brawlTeamSize > 1 ? brawlTeamSize : 1
+  brawlCards.forEach(card => {
+    const ammo = card.querySelector('.brawlAmmo')
+    if (Number(ammo.dataset.units) === units) return
+    ammo.dataset.units = String(units)
+    ammo.classList.toggle('multi', units > 1)
+    ammo.replaceChildren()
+    if (units > 1) {
+      for (let u = 0; u < units; u++) {
+        const row = document.createElement('div')
+        row.className = 'brawlUnit'
+        for (let j = 0; j < rules.ammo; j++) row.append(document.createElement('i'))
+        ammo.append(row)
+      }
+    } else {
+      for (let j = 0; j < rules.ammo; j++) ammo.append(document.createElement('i'))
+    }
+  })
+}
+
 function syncBrawlSlots() {
-  brawlActiveCount = players.length>=2 ? Math.min(brawlTargetCount, players.length) :
-    players.length===1 ? 2 : brawlTargetCount
+  brawlActiveCount = brawlTeamSize > 1
+    ? brawlTargetCount
+    : (players.length>=2 ? Math.min(brawlTargetCount, players.length) :
+        players.length===1 ? 2 : brawlTargetCount)
   brawlGrid.style.setProperty('--slots', brawlActiveCount)
   brawlCards.forEach((card, i) => { card.hidden = i>=brawlActiveCount })
-  countButtons.forEach(btn => btn.setAttribute('aria-pressed', Number(btn.dataset.count)===brawlTargetCount))
+  countButtons.forEach(btn => {
+    const active = Number(btn.dataset.count)===brawlTargetCount && (Number(btn.dataset.team) || 1)===brawlTeamSize
+    btn.setAttribute('aria-pressed', String(active))
+  })
+  syncBrawlAmmoMarkup()
 }
 
 function rollBrawlPlayers() {
@@ -119,12 +146,23 @@ function updateBoard() {
     $('#brawlTime').textContent = clockText
     $('#brawlRound').textContent = roundText
     activeCards().forEach((card, i) => {
-      const t = game.tanks[i]
-      if (!t) return
-      card.classList.toggle('dead', !t.alive)
+      const teamTanks = game.tanks.filter(t => (t.team ?? t.id) === i)
+      if (!teamTanks.length) return
+      card.classList.toggle('dead', teamTanks.every(t => !t.alive))
       card.classList.toggle('winner', gap>0 && game.winner===i)
-      card.querySelectorAll('.brawlAmmo i').forEach((bar, j) =>
-        bar.classList.toggle('empty', j>=t.ammo))
+      if (brawlTeamSize > 1) {
+        card.querySelectorAll('.brawlUnit').forEach((unit, u) => {
+          const t = teamTanks[u]
+          const alive = !!t?.alive
+          unit.classList.toggle('unitDead', !alive)
+          unit.querySelectorAll('i').forEach((bar, j) =>
+            bar.classList.toggle('empty', !alive || j>=t.ammo))
+        })
+      } else {
+        const t = teamTanks[0]
+        card.querySelectorAll('.brawlAmmo i').forEach((bar, j) =>
+          bar.classList.toggle('empty', j>=t.ammo))
+      }
       const wins = card.querySelector('.brawlWins')
       const text = String(score[i] ?? 0)
       if (wins.textContent!==text) {
@@ -158,7 +196,10 @@ function nextRound(round,seed) {
   if (isBrawl()) {
     syncBrawlSlots()
     complexity.hidden = false
-    game = createRound('random',round,seed,complexity.value,{ brawl: true, players: brawlActiveCount })
+    game = createRound('random',round,seed,complexity.value,{
+      brawl: true, players: brawlActiveCount,
+      ...(brawlTeamSize > 1 ? { teamSize: brawlTeamSize } : {})
+    })
     pair = selected()
     replay = null
     loading = false
@@ -166,7 +207,7 @@ function nextRound(round,seed) {
     ruling.hidden = true
     $('.location span').textContent = '随机 · '+maps[game.map]
     level.title = game.rules.width+' × '+game.rules.height+'  #'+game.seed
-    memory = Array.from({ length: brawlActiveCount }, () => ({}))
+    memory = Array.from({ length: game.tanks.length }, () => ({}))
   } else {
     const mapMode = level.value
     const map = mapMode==='rotate' ? round%maps.length : mapMode==='random' ? mapMode : Number(mapMode)
@@ -281,7 +322,8 @@ async function loadReplay(current) {
     const result = isBrawl()
       ? await api('brawl',{
           players: pair.map(p=>p.id), map: 'random',
-          seed: current.seed, round: current.round, complexity: complexity.value
+          seed: current.seed, round: current.round, complexity: complexity.value,
+          ...(brawlTeamSize > 1 ? { teamSize: brawlTeamSize } : {})
         })
       : await api('watch',{
           a: pair[0].id, b: pair[1].id, map: current.seed===undefined ? current.map : 'random',
@@ -314,8 +356,10 @@ function showRuling(side) {
 function showBrawlFaults() {
   if (!roundFaults.length) return
   const parts = roundFaults.map(f => {
-    const p = pair[f.side]
-    const label = sideNames[f.side]+(p ? ' '+p.name+' '+p.version : '')
+    const team = game.tanks[f.side]?.team ?? f.side
+    const p = pair[team]
+    const unit = brawlTeamSize > 1 ? ' #' + ((f.side % brawlTeamSize) + 1) : ''
+    const label = (sideNames[team] ?? '')+(p ? ' '+p.name+' '+p.version : '')+unit
     return label+'（tick '+f.tick+'：'+f.error+'）'
   })
   ruling.textContent = '第 '+game.round+' 回合 · 异常淘汰：'+parts.join('；')
@@ -343,7 +387,7 @@ function advance() {
     if (faulted) showBrawlFaults()
   }
   const actions = privatePreview
-    ? pair.map((p,i) => game.tanks[i].alive ? p.decide(observe(game,i),memory[i]) : { move: 0, turn: 0, fire: false })
+    ? game.tanks.map((t, idx) => t.alive ? pair[t.team ?? idx].decide(observe(game, idx), memory[idx]) : { move: 0, turn: 0, fire: false })
     : replay.actions?.[game.tick]
   if (actions) {
     step(game, actions)
@@ -437,8 +481,10 @@ mode1v1.onclick = () => setMode('1v1')
 modeBrawl.onclick = () => setMode('brawl')
 countButtons.forEach(btn => btn.onclick = () => {
   const nextCount = Number(btn.dataset.count)
-  if (nextCount===brawlTargetCount) return
+  const nextTeam = Number(btn.dataset.team) || 1
+  if (nextCount===brawlTargetCount && nextTeam===brawlTeamSize) return
   brawlTargetCount = nextCount
+  brawlTeamSize = nextTeam
   const prevActive = brawlActiveCount
   syncBrawlSlots()
   if (brawlActiveCount>prevActive && players.length) {
@@ -477,11 +523,11 @@ brawlTop4.onclick = async () => {
   try {
     const picked = await pickTopEntrants(4)
     if (!isBrawl() || !players.length) return
-    brawlTargetCount = Math.max(2, Math.min(4, picked.length))
+    brawlTargetCount = brawlTeamSize > 1 ? 4 : Math.max(2, Math.min(4, picked.length))
     syncBrawlSlots()
-    picked.forEach((idx, i) => {
-      brawlCards[i].querySelector('select').selectedIndex = idx
-    })
+    for (let i=0; i<brawlActiveCount; i++) {
+      brawlCards[i].querySelector('select').selectedIndex = picked[i % picked.length]
+    }
     brawlInitialized = true
     reset()
     try { audio ??= new AudioContext() } catch {}
@@ -518,8 +564,8 @@ brawlCards.forEach((card,i) => {
   const select = card.querySelector('select')
   select.onchange = reset
   portrait(card.querySelector('canvas'),i)
-  for (let j=0; j<rules.ammo; j++) card.querySelector('.brawlAmmo').append(document.createElement('i'))
 })
+syncBrawlAmmoMarkup()
 
 let rosterKey, rosterRequest = 0
 function updatePlayers(list) {

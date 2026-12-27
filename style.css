@@ -107,7 +107,7 @@ option { color: white; background: #20242c }
 .clock span { font-size: 12px; color: #a2acba; letter-spacing: .06em }
 .brawlBar { display: grid; gap: 7px; padding: 2px 0 4px }
 .brawlMeta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap }
-.brawlTools { display: flex; align-items: center; gap: 8px }
+.brawlTools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
 .brawlCount {
   display: flex; align-items: center; border: 1px solid var(--line);
   padding: 2px; border-radius: 7px; background: #171b22;
@@ -148,8 +148,17 @@ option { color: white; background: #20242c }
 }
 .brawlCard .picker svg { flex-shrink: 0; width: 13px; height: 13px }
 .brawlAmmo { display: flex; align-items: center; gap: 2px; min-width: 0 }
+.brawlAmmo.multi { display: grid; gap: 2px }
+.brawlUnit { display: flex; align-items: center; gap: 2px; min-width: 0; transition: opacity .18s, filter .18s }
+.brawlUnit::before {
+  content: ""; width: 4px; height: 4px; border-radius: 50%; flex-shrink: 0;
+  background: var(--slot); margin-right: 2px;
+}
 .brawlAmmo i { flex: 1; max-width: 8px; height: 4px; background: var(--slot); transform: skew(-14deg); border-radius: 1px }
+.brawlUnit i { height: 3px }
 .brawlAmmo i.empty { background: #313742 }
+.brawlUnit.unitDead { opacity: .26; filter: grayscale(1) }
+.brawlUnit.unitDead::before { background: #485161 }
 .brawlWins {
   font: 800 18px/1 Consolas,monospace; color: var(--slot);
   flex-shrink: 0; min-width: 1.2ch; text-align: right; font-variant-numeric: tabular-nums;
@@ -436,7 +445,7 @@ h2 { margin: 0; font-size: 17px }
 .field:hover #fieldFull, #fieldFull:hover, #fieldFull:focus-visible { opacity: 1 }
 .fsBar {
   display: none; position: absolute; z-index: 5; align-items: center; gap: 6px;
-  top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
+  top: 8px; right: 8px;
 }
 @media (hover: none), (pointer: coarse) {
   #fieldFull { opacity: .88; width: 40px; height: 40px }
@@ -446,16 +455,24 @@ h2 { margin: 0; font-size: 17px }
   #fieldFull { top: 8px; right: 8px }
 }
 html:has(body.battle-fullscreen), body.battle-fullscreen { overflow: hidden; overscroll-behavior: none }
-body.battle-fullscreen :is(header, #leagueHost, .scoreboard, #brawlBar, .controls, #ruling) { display: none !important }
-body.battle-fullscreen #arenaMain { container-type: normal }
+body.battle-fullscreen :is(header, #leagueHost, .controls, #ruling) { display: none !important }
+body.battle-fullscreen #brawlBar .brawlMeta { display: none }
+body.battle-fullscreen #arenaMain {
+  position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh;
+  z-index: 900; background: #0b0e14;
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  container-type: inline-size;
+}
+body.battle-fullscreen .scoreboard { flex-shrink: 0; height: auto; padding: 2px 6px }
+body.battle-fullscreen #brawlBar { flex-shrink: 0; padding: 0 }
+body.battle-fullscreen #brawlGrid { grid-template-columns: repeat(var(--slots, 4), minmax(0, 1fr)) }
 body.battle-fullscreen #fieldFull { display: none }
 body.battle-fullscreen .fsBar { display: flex }
 body.battle-fullscreen .field {
-  position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh;
-  margin: 0; z-index: 900; background: #0b0e14;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  flex: 1; min-height: 0; width: 100%; margin: 0; padding: 0;
   display: flex; align-items: center; justify-content: center;
-  border: 0; border-radius: 0; box-shadow: none;
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
   container-type: size;
 }
 body.battle-fullscreen #arena {
@@ -463,12 +480,78 @@ body.battle-fullscreen #arena {
   height: min(100cqh, calc(100cqw / var(--aspect, 1.7692)));
   max-width: 100%; max-height: 100%;
 }
-body.battle-fullscreen.battle-rotated .field {
+body.battle-fullscreen.battle-rotated #arenaMain {
   inset: auto; top: 50%; left: 50%;
   width: 100vh; width: 100dvh; height: 100vw;
   transform: translate(-50%, -50%) rotate(90deg);
-  padding: env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) env(safe-area-inset-top);
+  padding: max(4px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-top));
+  gap: 4px;
 }
-body.battle-fullscreen.battle-rotated .fsBar {
-  top: calc(10px + env(safe-area-inset-right)); right: calc(10px + env(safe-area-inset-bottom));
+body.battle-fullscreen.battle-rotated .scoreboard { padding: 2px 4px }
+body.battle-fullscreen.battle-rotated .team { flex-direction: row; align-items: center; gap: 6px }
+body.battle-fullscreen.battle-rotated .team.red { flex-direction: row-reverse; align-items: center }
+body.battle-fullscreen.battle-rotated .team canvas { width: 28px }
+body.battle-fullscreen.battle-rotated .team .picker { max-width: clamp(90px, 26cqw, 220px); gap: 4px }
+body.battle-fullscreen.battle-rotated .team strong { font-size: 12px; line-height: 1.15 }
+body.battle-fullscreen.battle-rotated .ammo { margin-top: 3px; gap: 2px }
+body.battle-fullscreen.battle-rotated .ammo::after { font-size: 10px; margin-inline: 2px }
+body.battle-fullscreen.battle-rotated .ammo i { width: 6px; height: 3.5px }
+body.battle-fullscreen.battle-rotated .score { gap: 8px }
+body.battle-fullscreen.battle-rotated .score canvas { height: 20px }
+body.battle-fullscreen.battle-rotated .clock { padding: 0 8px; gap: 1px }
+body.battle-fullscreen.battle-rotated .clock b { font-size: 15px; line-height: 1.05 }
+body.battle-fullscreen.battle-rotated .clock span { font-size: 10px }
+body.battle-fullscreen.battle-rotated #brawlGrid { grid-template-columns: repeat(var(--slots, 4), minmax(0, 1fr)); gap: 5px }
+body.battle-fullscreen.battle-rotated .brawlCard { padding: 4px 6px; gap: 5px; border-radius: 5px }
+body.battle-fullscreen.battle-rotated .brawlCard canvas { width: 22px }
+body.battle-fullscreen.battle-rotated .brawlInfo { gap: 3px }
+body.battle-fullscreen.battle-rotated .brawlCard strong { font-size: 11px; line-height: 1.1 }
+body.battle-fullscreen.battle-rotated .brawlCard .picker svg { width: 11px; height: 11px }
+body.battle-fullscreen.battle-rotated .brawlAmmo i { height: 3px }
+body.battle-fullscreen.battle-rotated .brawlAmmo.multi { gap: 1.5px }
+body.battle-fullscreen.battle-rotated .brawlUnit i { height: 2.5px }
+body.battle-fullscreen.battle-rotated .brawlWins { font-size: 14px }
+body.battle-fullscreen.battle-rotated .fsBar { top: 6px; right: 6px }
+@media (max-width: 679px) and (min-height: 501px) {
+  body.battle-fullscreen:not(.battle-rotated) #arenaMain {
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  body.battle-fullscreen:not(.battle-rotated) .scoreboard { padding: 2px }
+  body.battle-fullscreen:not(.battle-rotated) .team canvas { width: 30px }
+  body.battle-fullscreen:not(.battle-rotated) #brawlGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px }
+  body.battle-fullscreen:not(.battle-rotated) .brawlCard { padding: 5px 7px; gap: 6px }
+  body.battle-fullscreen:not(.battle-rotated) .brawlCard canvas { width: 24px }
+  body.battle-fullscreen:not(.battle-rotated) .brawlCard strong { font-size: 12px }
+  body.battle-fullscreen:not(.battle-rotated) .brawlWins { font-size: 15px }
+}
+@media (max-height: 500px) {
+  body.battle-fullscreen #arenaMain {
+    gap: 4px;
+    padding: max(4px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  body.battle-fullscreen .scoreboard { padding: 2px 4px }
+  body.battle-fullscreen .team { flex-direction: row; align-items: center; gap: 6px }
+  body.battle-fullscreen .team.red { flex-direction: row-reverse; align-items: center }
+  body.battle-fullscreen .team canvas { width: 28px }
+  body.battle-fullscreen .team .picker { max-width: clamp(90px, 26cqw, 220px); gap: 4px }
+  body.battle-fullscreen .team strong { font-size: 12px; line-height: 1.15 }
+  body.battle-fullscreen .ammo { margin-top: 3px; gap: 2px }
+  body.battle-fullscreen .ammo::after { font-size: 10px; margin-inline: 2px }
+  body.battle-fullscreen .ammo i { width: 6px; height: 3.5px }
+  body.battle-fullscreen .score { gap: 8px }
+  body.battle-fullscreen .score canvas { height: 20px }
+  body.battle-fullscreen .clock { padding: 0 8px; gap: 1px }
+  body.battle-fullscreen .clock b { font-size: 15px; line-height: 1.05 }
+  body.battle-fullscreen .clock span { font-size: 10px }
+  body.battle-fullscreen #brawlGrid { grid-template-columns: repeat(var(--slots, 4), minmax(0, 1fr)); gap: 5px }
+  body.battle-fullscreen .brawlCard { padding: 4px 6px; gap: 5px; border-radius: 5px }
+  body.battle-fullscreen .brawlCard canvas { width: 22px }
+  body.battle-fullscreen .brawlInfo { gap: 3px }
+  body.battle-fullscreen .brawlCard strong { font-size: 11px; line-height: 1.1 }
+  body.battle-fullscreen .brawlCard .picker svg { width: 11px; height: 11px }
+  body.battle-fullscreen .brawlAmmo i { height: 3px }
+  body.battle-fullscreen .brawlAmmo.multi { gap: 1.5px }
+  body.battle-fullscreen .brawlUnit i { height: 2.5px }
+  body.battle-fullscreen .brawlWins { font-size: 14px }
+  body.battle-fullscreen .fsBar { top: 6px; right: 6px }
 }

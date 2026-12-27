@@ -701,7 +701,9 @@ function makePlayerMath(seed) {
 }
 
 function cloneTank(t) {
-  return { id: t.id, x: t.x, y: t.y, angle: t.angle, ammo: t.ammo, cooldown: t.cooldown, alive: t.alive }
+  return t.team !== undefined
+    ? { id: t.id, team: t.team, x: t.x, y: t.y, angle: t.angle, ammo: t.ammo, cooldown: t.cooldown, alive: t.alive }
+    : { id: t.id, x: t.x, y: t.y, angle: t.angle, ammo: t.ammo, cooldown: t.cooldown, alive: t.alive }
 }
 
 function cloneBullets(raw) {
@@ -709,7 +711,9 @@ function cloneBullets(raw) {
   const out = new Array(len)
   for (let i = 0; i < len; i++) {
     const b = raw[i]
-    out[i] = { x: b.x, y: b.y, vx: b.vx, vy: b.vy, owner: b.owner, life: b.life, armed: b.armed }
+    out[i] = b.team !== undefined
+      ? { x: b.x, y: b.y, vx: b.vx, vy: b.vy, owner: b.owner, team: b.team, life: b.life, armed: b.armed }
+      : { x: b.x, y: b.y, vx: b.vx, vy: b.vy, owner: b.owner, life: b.life, armed: b.armed }
   }
   return out
 }
@@ -741,7 +745,15 @@ function createPilot(source, game, side, isBrawl) {
   function act() {
     const raw = observe(game, side)
     let state
-    if (raw.enemies) {
+    if (raw.allies) {
+      const enemies = raw.enemies.map(cloneTank)
+      const allies = raw.allies.map(cloneTank)
+      state = {
+        map: raw.map, round: raw.round, seed: raw.seed, complexity: raw.complexity, tick: raw.tick,
+        rules: raw.rules, me: cloneTank(raw.me), enemy: enemies[0], enemies, allies,
+        walls: raw.walls, polygons: raw.polygons, bullets: cloneBullets(raw.bullets)
+      }
+    } else if (raw.enemies) {
       const enemies = raw.enemies.map(cloneTank)
       state = {
         map: raw.map, round: raw.round, seed: raw.seed, complexity: raw.complexity, tick: raw.tick,
@@ -836,8 +848,14 @@ function playWatch(sources, opening, record = true) {
 function playBrawl(sources, opening, preFaults) {
   const { map, round, seed, complexity } = opening
   const count = sources.length
-  const game = createRound(map, round, seed, complexity, { brawl: true, players: count })
-  const pilots = new Array(count).fill(null)
+  const teamSize = Number.isInteger(opening.teamSize) && opening.teamSize > 1 ? opening.teamSize : 1
+  const tankCount = count * teamSize
+  const game = createRound(map, round, seed, complexity, {
+    brawl: true,
+    players: count,
+    ...(teamSize > 1 ? { teamSize } : {})
+  })
+  const pilots = new Array(tankCount).fill(null)
   const actions = []
   const faults = []
 
@@ -852,10 +870,10 @@ function playBrawl(sources, opening, preFaults) {
   }
 
   while (game.winner === null) {
-    const orders = new Array(count)
+    const orders = new Array(tankCount)
     const tickFaults = []
     const scheduled = faultMap ? faultMap.get(game.tick) : null
-    for (let side = 0; side < count; side++) {
+    for (let side = 0; side < tankCount; side++) {
       if (!game.tanks[side].alive) {
         orders[side] = { move: 0, turn: 0, fire: false }
         continue
@@ -870,7 +888,7 @@ function playBrawl(sources, opening, preFaults) {
         }
       }
       try {
-        if (!pilots[side]) pilots[side] = createPilot(sources[side], game, side, true)
+        if (!pilots[side]) pilots[side] = createPilot(sources[Math.floor(side / teamSize)], game, side, true)
         orders[side] = pilots[side]()
       } catch (err) {
         if (!(err instanceof Forfeit)) throw err
@@ -884,18 +902,21 @@ function playBrawl(sources, opening, preFaults) {
         faults.push(f)
         game.tanks[f.side].alive = false
       }
-      let survivor = -1, aliveCount = 0
+      let survivor = -1, aliveTeams = 0
       for (const t of game.tanks) {
-        if (t.alive) { survivor = t.id; aliveCount++ }
+        if (!t.alive) continue
+        const key = t.team ?? t.id
+        if (aliveTeams === 0) { survivor = key; aliveTeams = 1 }
+        else if (key !== survivor) { aliveTeams = 2; break }
       }
-      if (aliveCount <= 1) {
-        game.winner = aliveCount === 1 ? survivor : -1
+      if (aliveTeams <= 1) {
+        game.winner = aliveTeams === 1 ? survivor : -1
         break
       }
     }
     actions.push(orders)
     step(game, orders)
-    for (let side = 0; side < count; side++) {
+    for (let side = 0; side < tankCount; side++) {
       if (!game.tanks[side].alive && pilots[side]) pilots[side] = null
     }
   }

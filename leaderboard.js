@@ -134,11 +134,14 @@ function formatTokens(n) {
 }
 
 function showRanking(snapshot) {
-  const {games,complexity,done,total,season} = snapshot
+  const {games,complexity,done,total,season,totalPlayers,activeLimit} = snapshot
   const count = total ?? games*snapshot.rows.length*(snapshot.rows.length-1)/2
   const label = season ?? '旧版存档'
   const rule = season==='经典 1v1 · S2' ? '锚点 100 · 相邻 200' : '每对 '+games+' 局'
-  $('#publishedStatus').textContent = label+' · '+difficulty[complexity]+' · '+rule+
+  const scope = season==='经典 1v1 · S2' && totalPlayers>snapshot.rows.length
+    ? ` · 前 ${snapshot.rows.length} / 后台前 ${activeLimit ?? 25} · 共 ${totalPlayers} 位`
+    : ''
+  $('#publishedStatus').textContent = label+' · '+difficulty[complexity]+' · '+rule+scope+
     (count ? ' · '+(done ?? count)+'/'+count : '')
   rows.closest('.tableWrap').hidden = !snapshot.rows.length
   rows.replaceChildren()
