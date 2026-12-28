@@ -1,4 +1,4 @@
-export const S3_VERSION = 'v0.7';
+export const S3_VERSION = 'v0.7.1';
 
 export const DEFAULT_FLAGS = Object.freeze({
   fogOfWar: true,
