@@ -52,7 +52,7 @@ export const HEROES = {
     accent: '#ffdc86',
     palette: ['#482409', '#b95819', '#ffb83e', '#ffdc86', '#fff1c9'],
     passiveName: '枪盾',
-    passiveDesc: '正面弧形护盾吸收伤害并随时间恢复',
+    passiveDesc: '开镜时正面展开弧形护盾吸收伤害并随时间恢复',
     tacticalName: '保护圆顶',
     tacticalDesc: '部署双面挡弹能量穹顶，自由进出拉电',
     windupTicks: 6,

@@ -139,6 +139,8 @@ function createTank(index, team, cfg, spawn, rules, flags) {
     reloadTotalTicks: 0,
     swapTicks: 0,
     swapTotalTicks: 0,
+    ads: false,
+    adsProgress: 0,
 
     // Recoil, bloom & signature weapon mechanics
     recoilStep: 0,
@@ -184,7 +186,7 @@ function createTank(index, team, cfg, spawn, rules, flags) {
     gunShield: gunShieldMax,
     maxGunShield: gunShieldMax,
     gunShieldRegenCd: 0,
-    gunShieldActive: gunShieldMax > 0,
+    gunShieldActive: false,
 
     doubleTimeTicks: 0,
     doubleTimeCd: 0,
@@ -551,6 +553,8 @@ function resetWeaponDynamics(tank, wCfg) {
   tank.ampChannel = null;
   tank.spin = 0;
   tank.currentRpm = wCfg.rpm ?? 600;
+  tank.ads = false;
+  tank.adsProgress = 0;
 }
 
 function stepTankActionsAndMovement(state, tank, act) {
@@ -563,6 +567,7 @@ function stepTankActionsAndMovement(state, tank, act) {
 
   const action = act || {};
   const wantsFire = !!action.fire;
+  const wantsAds = !!action.ads;
   if (!state.isRange) stepInteraction(state, tank, action);
 
   // Decrement generic timers
@@ -642,9 +647,10 @@ function stepTankActionsAndMovement(state, tank, act) {
   const activeSlot = tank.weapons[tank.activeSlot];
   const wCfg = WEAPONS[activeSlot.id] || WEAPONS.hemlok;
 
-  // Turn rate: slower while actively firing (move.fireTurnRadPerSec), faster otherwise
+  // Turn rate: slower while actively firing or ADSing (move.fireTurnRadPerSec), faster otherwise
   const isFiringTurn =
     tank.firingTicks > 0 ||
+    tank.adsProgress >= 0.5 ||
     (wantsFire &&
       !tank.phased &&
       tank.tactical.phase !== 'windup' &&
@@ -821,7 +827,7 @@ function stepTankActionsAndMovement(state, tank, act) {
     startReload(state, tank, activeSlot, wCfg);
   }
 
-  // Firing gate
+  // Firing & ADS gate
   const canFire =
     !tank.phased &&
     tank.tactical.phase !== 'windup' &&
@@ -830,6 +836,17 @@ function stepTankActionsAndMovement(state, tank, act) {
     tank.reloadTicks === 0 &&
     !tank.heal &&
     !tank.ampChannel;
+
+  // ADS transition progress (0 = hipfire, 1 = full ADS)
+  const canAds = canFire && tank.dashTicks === 0;
+  const adsInTicks = Math.max(1, wCfg.adsInTicks ?? 5);
+  const adsOutTicks = Math.max(1, wCfg.adsOutTicks ?? 3);
+  if (wantsAds && canAds) {
+    tank.adsProgress = Math.min(1, tank.adsProgress + 1 / adsInTicks);
+  } else {
+    tank.adsProgress = Math.max(0, tank.adsProgress - 1 / adsOutTicks);
+  }
+  tank.ads = wantsAds && canAds && tank.adsProgress >= 0.5;
 
   // Devotion Spin-Up / Spin-Down
   if (wCfg.id === 'devotion') {
@@ -1115,14 +1132,16 @@ function stepTankActionsAndMovement(state, tank, act) {
       tank.slideTicks = Math.max(1, Math.ceil(tank.slideSpeed / Math.max(1, slideDecel * dt)));
     }
   } else {
-    // Grounded movement (auto-sprint always active when moving forward/forward-diagonal; no crouch-walk)
+    // Grounded movement (auto-sprint active when moving forward without firing/channeling/ADS)
     const isFiringState = wantsFire || tank.firingTicks > 0;
     const isChanneling = !!(tank.heal || tank.ampChannel);
+    const isAdsing = tank.adsProgress > 0.05 || (wantsAds && canAds);
     const canSprint =
       fwd > 0.55 &&
       Math.abs(str) <= 0.75 &&
       !isFiringState &&
-      !isChanneling;
+      !isChanneling &&
+      !isAdsing;
 
     let maxSpeed = move.walkSpeed;
     if (canSprint) {
@@ -1140,8 +1159,9 @@ function stepTankActionsAndMovement(state, tank, act) {
       } else {
         tank.state = 'walk';
       }
-      if (isFiringState) {
-        maxSpeed *= wCfg.fireMoveMult;
+      if (tank.adsProgress > 0) {
+        const adsMult = wCfg.adsMoveMult ?? wCfg.fireMoveMult ?? 1.0;
+        maxSpeed *= 1 + (adsMult - 1) * tank.adsProgress;
       }
     }
 
@@ -1231,16 +1251,15 @@ function stepTankActionsAndMovement(state, tank, act) {
 
   tank.speed = Math.hypot(tank.vx, tank.vy);
 
-  // Peacekeeper Precision Choke (charges when non-sprinting & ready; decays on sprint/reload/heal)
+  // Peacekeeper Precision Choke (charges ONLY while in ADS & ready; decays when exiting ADS/reloading/healing)
   if (wCfg.id === 'peacekeeper') {
     if (!tank.firing) {
       const canChoke =
+        wantsAds &&
+        canAds &&
+        tank.adsProgress >= 0.85 &&
         activeSlot.ammo > 0 &&
         tank.fireCdSec <= 1e-6 &&
-        tank.reloadTicks === 0 &&
-        tank.swapTicks === 0 &&
-        !tank.heal &&
-        !tank.phased &&
         tank.state !== 'sprint';
       if (canChoke) {
         tank.choke = Math.min(1, tank.choke + dt / (wCfg.chokeChargeSec ?? 1.2));
@@ -1252,9 +1271,9 @@ function stepTankActionsAndMovement(state, tank, act) {
     tank.choke = 0;
   }
 
-  // Gibraltar gun shield active flag (active when not healing & not sprinting)
+  // Gibraltar gun shield active flag (active ONLY while in ADS)
   if (flags.heroes && tank.heroId === 'gibraltar') {
-    tank.gunShieldActive = tank.gunShield > 0 && !tank.heal && tank.state !== 'sprint';
+    tank.gunShieldActive = tank.gunShield > 0 && wantsAds && canAds && tank.adsProgress >= 0.65;
   } else {
     tank.gunShieldActive = false;
   }
@@ -1530,13 +1549,28 @@ function fireWeapon(state, tank, slot, wCfg) {
     ? (wCfg.spreadHalfDeg ?? 11.5) + ((wCfg.chokeMinHalfDeg ?? 2.2) - (wCfg.spreadHalfDeg ?? 11.5)) * chokeVal
     : 0;
 
+  // Dual spread system: quadratic blend from wide random hipfire spread (adsProgress=0)
+  // to tight ADS spread + controlled recoil pattern (adsProgress=1).
+  const adsT = clamp(tank.adsProgress ?? 0, 0, 1);
+  const spreadBlend = adsT * adsT;
+  const hipBase = wCfg.hipBaseSpreadDeg ?? wCfg.baseSpreadDeg ?? 0;
+  const adsBase = wCfg.adsBaseSpreadDeg ?? wCfg.baseSpreadDeg ?? 0;
+  const hipBloom = wCfg.hipBloomPerShotDeg ?? wCfg.bloomPerShotDeg ?? 0;
+  const adsBloom = wCfg.adsBloomPerShotDeg ?? wCfg.bloomPerShotDeg ?? 0;
+  const hipMaxBloom = wCfg.hipMaxBloomDeg ?? wCfg.maxBloomDeg ?? 4.0;
+  const adsMaxBloom = wCfg.adsMaxBloomDeg ?? wCfg.maxBloomDeg ?? 4.0;
+  const curBaseSpread = hipBase + (adsBase - hipBase) * spreadBlend;
+  const curBloomPerShot = hipBloom + (adsBloom - hipBloom) * spreadBlend;
+  const curMaxBloom = hipMaxBloom + (adsMaxBloom - hipMaxBloom) * spreadBlend;
+  const effBloom = Math.min(tank.bloomDeg, curMaxBloom);
+
   for (let i = 0; i < pellets; i++) {
     let totalDeg = recDeg;
     if (hasPelletOffsets) {
-      const baseJit = (wCfg.baseSpreadDeg || 0) > 0 ? (state.rng() - 0.5) * 2 * wCfg.baseSpreadDeg : 0;
+      const baseJit = curBaseSpread > 0 ? (state.rng() - 0.5) * 2 * curBaseSpread : 0;
       totalDeg += wCfg.pelletOffsets[i] * halfSpreadDeg + baseJit;
     } else {
-      const spreadDeg = (wCfg.baseSpreadDeg || 0) + tank.bloomDeg;
+      const spreadDeg = curBaseSpread + effBloom;
       if (spreadDeg > 0) {
         totalDeg += (state.rng() - 0.5) * 2 * spreadDeg;
       }
@@ -1572,12 +1606,10 @@ function fireWeapon(state, tank, slot, wCfg) {
 
   if (wCfg.id === 'peacekeeper') {
     tank.choke = 0;
+  } else if (curBloomPerShot > 0) {
+    tank.bloomDeg = Math.min(curMaxBloom, effBloom + curBloomPerShot);
   } else {
-    const maxBloom = wCfg.maxBloomDeg ?? 4.0;
-    const perShot = wCfg.bloomPerShotDeg ?? 0;
-    if (perShot > 0) {
-      tank.bloomDeg = Math.min(maxBloom, tank.bloomDeg + perShot);
-    }
+    tank.bloomDeg = effBloom;
   }
 
   state.events.push({
@@ -2539,6 +2571,8 @@ function serializeSelf(t) {
     burstRemaining: t.burstRemaining,
     reloadTicks: t.reloadTicks,
     swapTicks: t.swapTicks,
+    ads: t.ads,
+    adsProgress: t.adsProgress,
     recoilStep: t.recoilStep,
     recoilResetTicks: t.recoilResetTicks,
     recoilOffsetDeg: t.recoilOffsetDeg,
@@ -2588,6 +2622,7 @@ function serializeAlly(t) {
     maxShield: t.maxShield,
     state: t.state,
     activeWeapon: t.weapons[t.activeSlot].id,
+    ads: t.ads,
     phased: t.phased,
     heal: t.heal ? { ...t.heal } : null,
   };
@@ -2609,6 +2644,7 @@ function serializeEnemy(t, scanned) {
     state: t.state,
     crouching: t.crouching,
     activeWeapon: t.weapons[t.activeSlot].id,
+    ads: t.ads,
     phased: t.phased,
     gunShieldActive: t.gunShieldActive,
     scanned: !!scanned,
