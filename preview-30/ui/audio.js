@@ -12,13 +12,11 @@
 //  - Movement foley: slide -> slide-loop (+0.22s delay, Ash dash excluded) -> slide-end, jump, land
 //  - All 6 Legends multi-phase tacticals (phase overlap guarded, ampwallBreak event, focus-aware 3v3 mix)
 
-// Hemlok dry masters: place hemlok.wav, reload-hemlok.wav (and optional reload-hemlok-empty.wav)
-// in s3/assets/sfx/ and set the matching names below to activate with zero extra code changes.
-// Keeping null avoids 404 console errors until the dry WAV masters are added.
+// Hemlok dry masters extracted from official Miles v50 client bank (general.mbnk).
 const HEMLOK_SFX_ASSETS = {
-  shot: null, // 'hemlok'
-  reload: null, // 'reload-hemlok'
-  emptyReload: null, // 'reload-hemlok-empty'
+  shot: 'hemlok',
+  reload: 'reload-hemlok',
+  emptyReload: 'reload-hemlok-empty',
 };
 
 const PRIORITY_SFX_NAMES = [
@@ -45,12 +43,22 @@ const PRIORITY_SFX_NAMES = [
 ];
 
 const SECONDARY_SFX_NAMES = [
-  // Tier 2: Reloads, heals, Sentinel charge & 6 Legends tacticals (batched right after Tier 1)
+  // Tier 2: Reloads (tactical & empty), barriers, heals, Sentinel charge & 6 Legends tacticals
   ...Array.from(new Set([HEMLOK_SFX_ASSETS.reload, HEMLOK_SFX_ASSETS.emptyReload].filter(Boolean))),
   'reload-r99',
+  'reload-r99-tac',
   'reload-peacekeeper',
+  'reload-peacekeeper-tac',
   'reload-sentinel',
+  'reload-sentinel-tac',
   'reload-devotion',
+  'reload-devotion-tac',
+  'door-open',
+  'door-close',
+  'door-hit',
+  'door-break',
+  'glass-hit',
+  'glass-break',
   'sentinel-charge',
   'amp-ready',
   'heal-cell',
@@ -79,7 +87,7 @@ const SECONDARY_SFX_NAMES = [
 ];
 
 const SFX_BASE_URL = './assets/sfx/';
-const SFX_CACHE_TAG = 'v0.7';
+const SFX_CACHE_TAG = 'v0.7.1';
 
 const WEAPON_SFX = {
   hemlok: HEMLOK_SFX_ASSETS.shot,
@@ -99,10 +107,10 @@ const WEAPON_SFX = {
 
 const WEAPON_RELOAD_SFX = {
   hemlok: HEMLOK_SFX_ASSETS.reload,
-  r99: 'reload-r99',
-  peacekeeper: 'reload-peacekeeper',
-  sentinel: 'reload-sentinel',
-  devotion: 'reload-devotion',
+  r99: 'reload-r99-tac',
+  peacekeeper: 'reload-peacekeeper-tac',
+  sentinel: 'reload-sentinel-tac',
+  devotion: 'reload-devotion-tac',
 };
 
 const WEAPON_EMPTY_RELOAD_SFX = {
@@ -152,7 +160,7 @@ const HEMLOK_BURST_GAIN_CURVE = [1.0, 0.92, 0.96];
 
 const SFX_GAIN = {
   // Weapons
-  hemlok: 0.66,
+  hemlok: 0.68,
   'r99-first': 0.56,
   'smg-loop': 0.54,
   'smg-tail': 0.54,
@@ -164,13 +172,24 @@ const SFX_GAIN = {
   'amp-ready': 0.88,
   lmg: 0.64,
   'devotion-loop': 0.60,
-  // Reloads
+  // Reloads (tactical & empty)
   'reload-hemlok': 0.74,
   'reload-hemlok-empty': 0.74,
   'reload-r99': 0.72,
+  'reload-r99-tac': 0.72,
   'reload-peacekeeper': 0.76,
+  'reload-peacekeeper-tac': 0.76,
   'reload-sentinel': 0.76,
+  'reload-sentinel-tac': 0.76,
   'reload-devotion': 0.74,
+  'reload-devotion-tac': 0.74,
+  // Barriers (doors & glass)
+  'door-open': 0.58,
+  'door-close': 0.62,
+  'door-hit': 0.76,
+  'door-break': 0.86,
+  'glass-hit': 0.66,
+  'glass-break': 0.82,
   // Movement (tasteful & subtle against gunfire)
   slide: 0.30,
   'slide-loop': 0.22,
@@ -1244,6 +1263,46 @@ export function createAudio() {
     trigger(ac, 'ampwall-break', { gain: isSquad ? 0.80 : 1.0 });
   }
 
+  function playBarrier(ac, ev, state, isSquad, speedMult) {
+    const op = ev?.op;
+    if (!op) return;
+    const barrier =
+      ev.barrierIndex != null && ev.barrierIndex >= 0
+        ? state?.map?.barriers?.[ev.barrierIndex]
+        : null;
+    const kind = ev.barrierKind ?? barrier?.kind ?? 'door';
+    const isGlass = kind === 'glass';
+    let sampleName = null;
+    let minInterval = 0.08;
+    if (isGlass) {
+      if (op === 'break') {
+        sampleName = 'glass-break';
+        minInterval = 0.10;
+      } else if (op === 'hit') {
+        sampleName = 'glass-hit';
+        minInterval = 0.055;
+      }
+    } else {
+      if (op === 'open') {
+        sampleName = 'door-open';
+        minInterval = 0.12;
+      } else if (op === 'close') {
+        sampleName = 'door-close';
+        minInterval = 0.12;
+      } else if (op === 'break') {
+        sampleName = 'door-break';
+        minInterval = 0.12;
+      } else if (op === 'hit') {
+        sampleName = 'door-hit';
+        minInterval = 0.08;
+      }
+    }
+    if (!sampleName) return;
+    if (!canPlay(`barrier_${sampleName}`, minInterval, ac, speedMult)) return;
+    const gain = isSquad ? 0.85 : 1.0;
+    trigger(ac, sampleName, { gain, jitter: op === 'hit' ? 0.025 : 0.015 });
+  }
+
   function playTactical(ac, kind, ev, state, isSquad, focusIdx, speedMult) {
     const ownerIdx = ev?.ownerIndex ?? ev?.tankIndex ?? 0;
     const gScale = isSquad && !isFocusTank(ownerIdx, focusIdx, isSquad) ? 0.85 : 1.0;
@@ -1458,7 +1517,8 @@ export function createAudio() {
         k === 'healStart' ||
         k === 'ampStart' ||
         k === 'reloadStart' ||
-        k === 'ampwallBreak'
+        k === 'ampwallBreak' ||
+        (k === 'barrier' && ev.op === 'break')
       ) {
         high.push(ev);
       } else {
@@ -1518,6 +1578,9 @@ export function createAudio() {
         budget--;
       } else if (kind === 'ampwallBreak') {
         playAmpwallBreak(ac, isSquad, speedMult);
+        budget--;
+      } else if (kind === 'barrier') {
+        playBarrier(ac, ev, state, isSquad, speedMult);
         budget--;
       } else if (
         kind === 'snare' ||

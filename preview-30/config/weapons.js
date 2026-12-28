@@ -33,7 +33,7 @@ export const WEAPONS = {
     maxBloomDeg: 0.50,
     bloomDecayDegPerSec: 18,
     recoilPatternDeg: [0],
-    sfx: null,
+    sfx: 'hemlok',
     color: '#38bdf8',
     tracerLen: 28,
   },
