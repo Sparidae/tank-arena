@@ -672,6 +672,7 @@ export function createRenderer(canvas) {
   const flashes = [];
   const scans = [];
   const slideTrails = [];
+  const hitMarker = { age: 1, life: 0.16, color: '#ffffff', heavy: false };
   const doorSlides = new WeakMap();
 
   function ensureTerrain(map) {
@@ -695,6 +696,7 @@ export function createRenderer(canvas) {
     flashes.length = 0;
     scans.length = 0;
     slideTrails.length = 0;
+    hitMarker.age = 1;
     lastProcessedTick = -1;
   }
 
@@ -737,6 +739,14 @@ export function createRenderer(canvas) {
     return {
       x: (cx - view.offsetX) / view.scale,
       y: (cy - view.offsetY) / view.scale,
+    };
+  }
+
+  function worldToScreen(wx, wy) {
+    const rectBounds = canvas.getBoundingClientRect();
+    return {
+      clientX: rectBounds.left + view.offsetX + wx * view.scale,
+      clientY: rectBounds.top + view.offsetY + wy * view.scale,
     };
   }
 
@@ -941,7 +951,7 @@ export function createRenderer(canvas) {
     floatTexts.push(label);
   }
 
-  function ingestEvents(state, teamFovPolys, isFogView, viewTeam, damageOnly = false) {
+  function ingestEvents(state, teamFovPolys, isFogView, viewTeam, damageOnly = false, humanIdx = null) {
     const tick = state.tick ?? 0;
     if (tick < lastProcessedTick) {
       resetEffects();
@@ -972,6 +982,7 @@ export function createRenderer(canvas) {
     const events = state.events;
     if (!events || events.length === 0) return;
 
+    let crackedTarget = null;
     for (const ev of events) {
       const kind = ev.kind ?? ev.type;
       if (damageOnly && kind !== 'hit' && kind !== 'damage' && kind !== 'ringDmg') continue;
@@ -1030,6 +1041,17 @@ export function createRenderer(canvas) {
         const isWhite = targetMaxSh <= 50;
         if (!damageOnly) spawnHitSparks(ex, ey, isShield || shieldDmg > 0, !!ev.amped, isWhite);
         addDamageNumber(ev, dmg, tick, getWeaponId(state.tanks?.[ev.ownerIndex]) === 'peacekeeper');
+        if (humanIdx != null && ev.ownerIndex === humanIdx) {
+          const tKey = ev.targetIndex ?? ev.targetId;
+          const isCrackHit = crackedTarget != null && crackedTarget === tKey;
+          if (isCrackHit) crackedTarget = null;
+          hitMarker.age = 0;
+          hitMarker.life = isCrackHit ? 0.22 : 0.14;
+          hitMarker.heavy = isCrackHit;
+          hitMarker.color = isCrackHit
+            ? (isWhite ? '#ffffff' : '#c2f5ff')
+            : ev.amped ? '#fde047' : (isShield ? (isWhite ? '#edf3ff' : '#57ccff') : '#ff6b57');
+        }
       } else if (kind === 'ringDmg') {
         if (!visible) continue;
         addDamageNumber(ev, Math.round(ev.damage ?? 0), tick);
@@ -1041,6 +1063,7 @@ export function createRenderer(canvas) {
         const crackMaxSh = ev.maxShield ?? crackTank?.maxShield ?? state.rules?.vitals?.maxShield ?? 50;
         const isWhite = crackMaxSh <= 50;
         spawnShieldCrack(ex, ey, isWhite);
+        crackedTarget = ev.targetIndex ?? ev.targetId ?? null;
         floatTexts.push({
           x: ex,
           y: ey - 34,
@@ -1087,6 +1110,12 @@ export function createRenderer(canvas) {
         }
       } else if (kind === 'kill' || kind === 'death') {
         spawnKillBurst(ex, ey, ev.victimTeam ?? ev.victimSide ?? ev.side ?? 0, ev.targetId != null);
+        if (humanIdx != null && (ev.killerIndex === humanIdx || ev.ownerIndex === humanIdx)) {
+          hitMarker.age = 0;
+          hitMarker.life = 0.24;
+          hitMarker.heavy = true;
+          hitMarker.color = '#fde047';
+        }
       }
     }
   }
@@ -1148,6 +1177,10 @@ export function createRenderer(canvas) {
     for (let i = slideTrails.length - 1; i >= 0; i--) {
       slideTrails[i].age += dt;
       if (slideTrails[i].age >= slideTrails[i].life) slideTrails.splice(i, 1);
+    }
+
+    if (hitMarker.age < hitMarker.life) {
+      hitMarker.age += dt;
     }
   }
 
@@ -2993,7 +3026,7 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
-  function drawCrosshair(tank, mouseWorld) {
+  function drawCrosshair(tank, mouseWorld, pointerLocked = false) {
     if (!tank?.alive || !mouseWorld) return;
 
     const wId = getWeaponId(tank);
@@ -3036,18 +3069,44 @@ export function createRenderer(canvas) {
     const accentCol = isSentinelAmped ? '#38e8ff' : isPkChoking ? '#38e8ff' : (w.color ?? '#57ccff');
 
     ctx.save();
-    // 1. Subtle mouse target guide dot at mouseWorld (shows desired aim while turret sweeps!)
+    // 1. Aim target cursor at mouseWorld (high-contrast virtual gaming cursor when Pointer Locked; crisp guide dot otherwise)
     const mx = mouseWorld.x;
     const my = mouseWorld.y;
-    ctx.strokeStyle = isAds ? 'rgba(255, 255, 255, 0.50)' : 'rgba(255, 255, 255, 0.34)';
-    ctx.lineWidth = 1.2 * invS;
-    ctx.beginPath();
-    ctx.arc(mx, my, (isAds ? 3.5 : 4.5) * invS, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.beginPath();
-    ctx.arc(mx, my, 1.4 * invS, 0, Math.PI * 2);
-    ctx.fill();
+    if (pointerLocked) {
+      const armIn = (isAds ? 3.5 : 4.5) * invS;
+      const armOut = (isAds ? 9.5 : 11) * invS;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2 * invS;
+      ctx.beginPath();
+      ctx.moveTo(mx - armOut, my); ctx.lineTo(mx - armIn, my);
+      ctx.moveTo(mx + armIn, my); ctx.lineTo(mx + armOut, my);
+      ctx.moveTo(mx, my - armOut); ctx.lineTo(mx, my - armIn);
+      ctx.moveTo(mx, my + armIn); ctx.lineTo(mx, my + armOut);
+      ctx.stroke();
+
+      ctx.strokeStyle = isAds ? '#ffcf45' : '#ffffff';
+      ctx.lineWidth = 1.6 * invS;
+      ctx.stroke();
+
+      ctx.fillStyle = INK;
+      ctx.beginPath();
+      ctx.arc(mx, my, 2.4 * invS, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = isAds ? '#ffcf45' : accentCol;
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.4 * invS, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = isAds ? 'rgba(255, 255, 255, 0.50)' : 'rgba(255, 255, 255, 0.34)';
+      ctx.lineWidth = 1.2 * invS;
+      ctx.beginPath();
+      ctx.arc(mx, my, (isAds ? 3.5 : 4.5) * invS, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.4 * invS, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // 2. Actual turret aim line from tank muzzle along realAngle (crisper when ADSing)
     const muzzleDist = (tank.radius ?? 19) + 12;
@@ -3095,6 +3154,28 @@ export function createRenderer(canvas) {
     // Crisp pixel center dot
     const dot = Math.max(2, 2.2 * invS);
     rect(ctx, rx - dot, ry - dot, dot * 2, dot * 2, accentCol);
+
+    // 3b. Snappy Apex-style diagonal X hitmarker flash on confirmed hit / crack / kill
+    if (hitMarker.age < hitMarker.life) {
+      const k = 1 - hitMarker.age / hitMarker.life;
+      const hmIn = (hitMarker.heavy ? 5.5 : 4.2) * invS;
+      const hmOut = ((hitMarker.heavy ? 14.5 : 10.5) + (1 - k) * 3) * invS;
+      ctx.save();
+      ctx.globalAlpha = clamp(k * 1.25, 0, 1);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = (hitMarker.heavy ? 4.2 : 3.2) * invS;
+      ctx.beginPath();
+      ctx.moveTo(rx - hmOut, ry - hmOut); ctx.lineTo(rx - hmIn, ry - hmIn);
+      ctx.moveTo(rx + hmIn, ry - hmIn); ctx.lineTo(rx + hmOut, ry - hmOut);
+      ctx.moveTo(rx - hmOut, ry + hmOut); ctx.lineTo(rx - hmIn, ry + hmIn);
+      ctx.moveTo(rx + hmIn, ry + hmIn); ctx.lineTo(rx + hmOut, ry + hmOut);
+      ctx.stroke();
+
+      ctx.strokeStyle = hitMarker.color;
+      ctx.lineWidth = (hitMarker.heavy ? 2.2 : 1.7) * invS;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 4. Reload / Heal / Sentinel Amp Channel ring around active reticle
     let progress = null;
@@ -3185,7 +3266,7 @@ export function createRenderer(canvas) {
     const showAllVitals = state.isRange || (humanIdx === null && viewMode === 'god');
 
     const { fovPolys, teamFovPolys } = collectFov(state, viewMode, viewTeam, showFov);
-    ingestEvents(state, teamFovPolys, isFogView, viewTeam);
+    ingestEvents(state, teamFovPolys, isFogView, viewTeam, false, humanIdx);
     updateVfx(dt);
 
     // Prepare S2 half-res offscreen pixel terrain (1x per map)
@@ -3299,7 +3380,7 @@ export function createRenderer(canvas) {
 
     // Layer 9: Human Aiming Crosshair (for controlled tank in Range or 3v3)
     if (humanTank && humanTank.alive && opts.mouseWorld) {
-      drawCrosshair(humanTank, opts.mouseWorld);
+      drawCrosshair(humanTank, opts.mouseWorld, !!opts.pointerLocked);
     }
 
     ctx.restore(); // end arena clip
@@ -3329,9 +3410,10 @@ export function createRenderer(canvas) {
     render,
     captureDamage(state, viewMode, humanIndex) {
       const fog = viewMode === 'p0' && state.flags?.fogOfWar;
-      ingestEvents(state, null, fog, getTeam(state.tanks[humanIndex]), true);
+      ingestEvents(state, null, fog, getTeam(state.tanks[humanIndex]), true, humanIndex);
     },
     screenToWorld,
+    worldToScreen,
     resetEffects,
   };
 }

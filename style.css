@@ -295,6 +295,30 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   color: var(--gold);
 }
 
+.stage-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.stage-actions .mini-btn {
+  height: 32px;
+  padding: 0 9px;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.stage-actions .mini-btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.arena-wrap.pointer-locked #arena {
+  cursor: none !important;
+}
+
 /* Workspace */
 .workspace {
   min-height: 0;

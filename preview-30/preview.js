@@ -71,6 +71,7 @@ const KEYBIND_SPEC = [
   { id: 'down', label: '下移', def: 'KeyS' },
   { id: 'left', label: '左移', def: 'KeyA' },
   { id: 'right', label: '右移', def: 'KeyD' },
+  { id: 'ads', label: '键盘开镜', def: 'ShiftLeft' },
   { id: 'crouch', label: '滑铲', def: 'ControlLeft' },
   { id: 'jump', label: '跳跃 / 艾许冲刺', def: 'Space' },
   { id: 'tactical', label: '小技能', def: 'KeyQ' },
@@ -264,6 +265,8 @@ const app = {
 // Input State (Human P0 in Range mode or controlled tank in 3v3)
 const held = new Set();
 const latched = {
+  fire: false,
+  slide: false,
   jump: false,
   tactical: false,
   reload: false,
@@ -276,10 +279,12 @@ const pointer = {
   active: false,
   down: false,
   adsDown: false,
+  locked: false,
   clientX: 0,
   clientY: 0,
   world: null,
 };
+let lockPref = false; // User enabled Pointer Lock (or Fullscreen human play); canvas click auto-relocks after Esc
 let healIntent = null; // 'cell' | 'battery' | 'medkit' | null
 let healIntentTicks = 0;
 let healObservedActive = false;
@@ -471,6 +476,7 @@ function openLoadoutModal(slotIdx, kind = 'hero') {
     pointer.down = false;
     pointer.adsDown = false;
     adsToggled = false;
+    exitCanvasPointerLock();
     syncPauseUI();
   }
   loadoutModal.hidden = false;
@@ -900,6 +906,7 @@ function syncKeybindUI() {
       ? 'WASD'
       : `${upL}/${leftL}/${downL}/${rightL}`;
 
+  const adsL = formatKeyCode(keybinds.ads);
   const crouchL = formatKeyCode(keybinds.crouch);
   const jumpL = formatKeyCode(keybinds.jump);
   const tacL = formatKeyCode(keybinds.tactical);
@@ -917,8 +924,9 @@ function syncKeybindUI() {
 
   setText(
     keybar,
-    `${moveStr} 自动奔跑 · 左键开枪/右键开镜 · ${crouchL} 滑铲 · ${jumpL} 跳跃/艾许冲刺 · ${tacL} 技能 · ${reloadL} 换弹 · ${cellL}/${batL}/${medL} 打药 · ${cancelL} 取消`
+    `${moveStr} 自动奔跑 · 左键开枪 / 右键或${adsL}开镜 · ${crouchL} 滑铲 · ${jumpL} 跳跃/艾许冲刺 · ${tacL} 技能 · ${reloadL} 换弹 · ${cellL}/${batL}/${medL} 打药 · ${cancelL} 取消`
   );
+  if (document.fullscreenElement) lockGameKeys();
 }
 
 // Build 6 compact 3v3 squad rows with clickable Apex triggers (zero <select> elements!)
@@ -1007,6 +1015,8 @@ function buildSquadRows() {
 }
 
 function clearInputs() {
+  latched.fire = false;
+  latched.slide = false;
   latched.jump = false;
   latched.tactical = false;
   latched.reload = false;
@@ -1018,10 +1028,109 @@ function clearInputs() {
   slideObservedActive = false;
   slideTogglePendingTicks = 0;
   adsToggled = false;
+  pointer.down = false;
   pointer.adsDown = false;
   healIntent = null;
   healIntentTicks = 0;
   healObservedActive = false;
+}
+
+function ensureCursorInArena() {
+  const rect = canvas.getBoundingClientRect();
+  const inCanvas =
+    pointer.active &&
+    pointer.clientX >= rect.left + 2 &&
+    pointer.clientX <= rect.right - 2 &&
+    pointer.clientY >= rect.top + 2 &&
+    pointer.clientY <= rect.bottom - 2;
+  if (inCanvas) return;
+  const humanIdx = getActiveHumanIndex();
+  const tank = humanIdx !== null ? app.match?.tanks?.[humanIdx] : null;
+  if (tank && typeof renderer.worldToScreen === 'function') {
+    const mapW = app.match.map?.width || 2400;
+    const mapH = app.match.map?.height || 1440;
+    const tx = clamp(tank.x + Math.cos(tank.angle || 0) * 260, 48, mapW - 48);
+    const ty = clamp(tank.y + Math.sin(tank.angle || 0) * 260, 48, mapH - 48);
+    const sc = renderer.worldToScreen(tx, ty);
+    pointer.clientX = clamp(sc.clientX, rect.left + 4, rect.right - 4);
+    pointer.clientY = clamp(sc.clientY, rect.top + 4, rect.bottom - 4);
+  } else {
+    pointer.clientX = rect.left + rect.width * 0.5;
+    pointer.clientY = rect.top + rect.height * 0.5;
+  }
+  pointer.active = true;
+}
+
+function requestCanvasPointerLock() {
+  if (!isHumanActive() || app.modalOpen || !drawer.hidden || !canvas.requestPointerLock) return null;
+  if (document.pointerLockElement === canvas) return Promise.resolve();
+  ensureCursorInArena();
+  try {
+    const p = canvas.requestPointerLock();
+    if (p && typeof p.catch === 'function') {
+      return p.catch((err) => {
+        console.warn('Pointer lock rejected:', err?.name, err?.message);
+        syncPointerLockUI();
+      });
+    }
+    return null;
+  } catch (err) {
+    console.warn('Pointer lock error:', err?.name, err?.message);
+    syncPointerLockUI();
+    return null;
+  }
+}
+
+function exitCanvasPointerLock() {
+  if (document.pointerLockElement === canvas && document.exitPointerLock) {
+    try {
+      document.exitPointerLock();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function lockGameKeys() {
+  if (!navigator.keyboard?.lock) return;
+  const codes = Array.from(new Set([
+    ...Object.values(keybinds),
+    'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR',
+    'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight',
+    'Space', 'Tab',
+  ]));
+  navigator.keyboard.lock(codes).catch(() => {});
+}
+
+function unlockGameKeys() {
+  try {
+    navigator.keyboard?.unlock?.();
+  } catch {
+    // ignore
+  }
+}
+
+function syncPointerLockUI() {
+  const locked = document.pointerLockElement === canvas;
+  pointer.locked = locked;
+  arenaWrap.classList.toggle('pointer-locked', locked);
+  const btn = $('btnPointerLock');
+  if (!btn) return;
+  btn.hidden = !isHumanActive();
+  btn.setAttribute('aria-pressed', String(locked));
+  const label = btn.querySelector('span');
+  if (label) setText(label, locked ? '已锁鼠' : lockPref ? '点画布锁' : '锁鼠');
+}
+
+function syncFullscreenUI() {
+  const isFs = !!document.fullscreenElement;
+  const btn = $('btnFullscreen');
+  if (!btn) return;
+  btn.setAttribute('aria-pressed', String(isFs));
+  const use = btn.querySelector('use');
+  if (use) use.setAttribute('href', isFs ? '#i-fs-exit' : '#i-fs');
+  const label = btn.querySelector('span');
+  if (label) setText(label, isFs ? '退出全屏' : '全屏');
 }
 
 function startNewMatch() {
@@ -1093,6 +1202,11 @@ function syncModeUI() {
   keybarWrap.hidden = !humanActive;
   $('btnPlayKey').hidden = !pureAiArena;
   canvas.style.cursor = humanActive ? 'crosshair' : 'default';
+  if (!humanActive) {
+    lockPref = false;
+    exitCanvasPointerLock();
+  }
+  syncPointerLockUI();
 
   for (let i = 0; i < squadRows.length; i++) {
     const isH = !inRange && app.arenaHumanIndex === i;
@@ -1140,7 +1254,7 @@ function buildHumanAction(tank) {
   const down = held.has(keybinds.down);
   const left = held.has(keybinds.left);
   const right = held.has(keybinds.right);
-  const slideHeld = slideMode === 'toggle' ? slideToggled : held.has(keybinds.crouch);
+  const slideHeld = slideMode === 'toggle' ? slideToggled : (held.has(keybinds.crouch) || latched.slide);
 
   let wx = (right ? 1 : 0) - (left ? 1 : 0);
   let wy = (down ? 1 : 0) - (up ? 1 : 0);
@@ -1154,8 +1268,8 @@ function buildHumanAction(tank) {
   const forward = clamp(wx * ca + wy * sa, -1, 1);
   const strafe = clamp(-wx * sa + wy * ca, -1, 1);
 
-  const fire = pointer.down;
-  const ads = adsMode === 'toggle' ? adsToggled : pointer.adsDown;
+  const fire = pointer.down || latched.fire;
+  const ads = adsMode === 'toggle' ? adsToggled : (pointer.adsDown || held.has(keybinds.ads));
   if (fire) {
     healIntent = null;
     healIntentTicks = 0;
@@ -1210,6 +1324,8 @@ function buildHumanAction(tank) {
     heal: healIntent,
   };
 
+  latched.fire = false;
+  latched.slide = false;
   latched.jump = false;
   latched.tactical = false;
   latched.reload = false;
@@ -1298,6 +1414,7 @@ function stepSimulation() {
 
 function handleMatchOver(state) {
   audio.stopAllChannels();
+  exitCanvasPointerLock();
   const tag = $('winnerTag');
   tag.classList.remove('blue', 'red', 'draw');
 
@@ -1722,6 +1839,7 @@ function frame(now) {
       viewMode: app.viewMode,
       showFov: true,
       mouseWorld: humanActive ? pointer.world : null,
+      pointerLocked: humanActive && pointer.locked,
       showNames: true,
       isHumanP0: humanActive,
       humanIndex: humanIdx,
@@ -1737,6 +1855,7 @@ function frame(now) {
 
 // Responsive Canvas Sizing
 function resizeCanvas() {
+  const prevWorld = pointer.locked && pointer.world ? { ...pointer.world } : null;
   const rect = arenaWrap.getBoundingClientRect();
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.max(320, Math.round(rect.width * dpr));
@@ -1744,6 +1863,15 @@ function resizeCanvas() {
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
+  }
+  if (prevWorld && typeof renderer.worldToScreen === 'function') {
+    requestAnimationFrame(() => {
+      if (!pointer.locked) return;
+      const sc = renderer.worldToScreen(prevWorld.x, prevWorld.y);
+      const r = canvas.getBoundingClientRect();
+      pointer.clientX = clamp(sc.clientX, r.left + 2, r.right - 2);
+      pointer.clientY = clamp(sc.clientY, r.top + 2, r.bottom - 2);
+    });
   }
 }
 
@@ -1947,7 +2075,9 @@ function wireEvents() {
     drawer.hidden = !open;
     workspace.classList.toggle('drawer-open', open);
     $('btnDrawer').setAttribute('aria-pressed', String(open));
-    if (!open && listeningAction) {
+    if (open) {
+      exitCanvasPointerLock();
+    } else if (listeningAction) {
       listeningAction = null;
       syncKeybindUI();
     }
@@ -1958,6 +2088,78 @@ function wireEvents() {
     setDrawerOpen(drawer.hidden);
   });
   $('btnCloseDrawer').addEventListener('click', () => setDrawerOpen(false));
+
+  // Pointer Lock & Fullscreen (+ Keyboard Lock) immersive controls
+  $('btnPointerLock')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    if (document.pointerLockElement === canvas) {
+      lockPref = false;
+      exitCanvasPointerLock();
+    } else {
+      lockPref = true;
+      setDrawerOpen(false);
+      requestCanvasPointerLock();
+    }
+    syncPointerLockUI();
+  });
+
+  $('btnFullscreen')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    if (document.fullscreenElement) {
+      lockPref = false;
+      exitCanvasPointerLock();
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      setDrawerOpen(false);
+      // Chromium consumes transient user activation on requestFullscreen(),
+      // so requestPointerLock() MUST be invoked BEFORE requestFullscreen().
+      if (isHumanActive() && !app.modalOpen) {
+        lockPref = true;
+        requestCanvasPointerLock();
+      }
+      const req = document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
+        ?? document.documentElement.requestFullscreen?.();
+      if (req && typeof req.then === 'function') {
+        req.then(() => {
+          lockGameKeys();
+          syncFullscreenUI();
+          syncPointerLockUI();
+        }).catch(() => {});
+      }
+    }
+    syncPointerLockUI();
+    syncFullscreenUI();
+  });
+
+  document.addEventListener('pointerlockchange', () => {
+    const locked = document.pointerLockElement === canvas;
+    pointer.locked = locked;
+    if (!locked) {
+      pointer.down = false;
+      pointer.adsDown = false;
+    } else {
+      ensureCursorInArena();
+    }
+    syncPointerLockUI();
+  });
+
+  document.addEventListener('pointerlockerror', () => {
+    syncPointerLockUI();
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    const isFs = !!document.fullscreenElement;
+    if (isFs) {
+      lockGameKeys();
+    } else {
+      unlockGameKeys();
+      lockPref = false;
+      exitCanvasPointerLock();
+    }
+    syncFullscreenUI();
+    syncPointerLockUI();
+    requestAnimationFrame(resizeCanvas);
+  });
 
   $('btnResetKeys').addEventListener('click', () => {
     keybinds = { ...DEFAULT_KEYBINDS };
@@ -2012,21 +2214,49 @@ function wireEvents() {
     syncSlideModeUI();
   });
 
-  // Pointer Aiming & Firing on Canvas
+  // Pointer Aiming, Pointer-Lock Virtual Cursor & Firing on Canvas
   window.addEventListener('pointermove', (e) => {
+    if (document.pointerLockElement === canvas) {
+      pointer.locked = true;
+      const dx = clamp(e.movementX || 0, -250, 250);
+      const dy = clamp(e.movementY || 0, -250, 250);
+      const rect = canvas.getBoundingClientRect();
+      pointer.active = true;
+      pointer.clientX = clamp(pointer.clientX + dx, rect.left + 2, rect.right - 2);
+      pointer.clientY = clamp(pointer.clientY + dy, rect.top + 2, rect.bottom - 2);
+      if (pointer.down && (e.buttons & 1) === 0) pointer.down = false;
+      if (pointer.adsDown && (e.buttons & 2) === 0) pointer.adsDown = false;
+      return;
+    }
     if (e.target !== canvas) return;
     pointer.active = true;
     pointer.clientX = e.clientX;
     pointer.clientY = e.clientY;
+    if (pointer.down && (e.buttons & 1) === 0) pointer.down = false;
+    if (pointer.adsDown && (e.buttons & 2) === 0) pointer.adsDown = false;
   }, true);
 
   window.addEventListener('pointerdown', (e) => {
-    if (e.target !== canvas || (e.button !== 0 && e.button !== 2) || app.modalOpen) return;
-    pointer.active = true;
-    pointer.clientX = e.clientX;
-    pointer.clientY = e.clientY;
+    const lockedOnCanvas = document.pointerLockElement === canvas;
+    if ((!lockedOnCanvas && e.target !== canvas) || (e.button !== 0 && e.button !== 2) || app.modalOpen) return;
+    if (!lockedOnCanvas) {
+      pointer.active = true;
+      pointer.clientX = e.clientX;
+      pointer.clientY = e.clientY;
+      // If user opted into Pointer Lock (or Fullscreen human mode) and released via Esc, clicking canvas re-locks cleanly
+      if ((lockPref || document.fullscreenElement) && isHumanActive() && drawer.hidden) {
+        requestCanvasPointerLock();
+        if (e.button === 0) {
+          if (document.activeElement && document.activeElement !== document.body) {
+            document.activeElement.blur();
+          }
+          return;
+        }
+      }
+    }
     if (e.button === 0) {
       pointer.down = true;
+      latched.fire = true;
     } else if (e.button === 2) {
       if (adsMode === 'toggle') adsToggled = !adsToggled;
       else pointer.adsDown = true;
@@ -2161,10 +2391,14 @@ function wireEvents() {
       if (!e.repeat && !isRangeMode() && isHumanActive() && !app.paused && drawer.hidden) {
         latched[code === keybinds.interact ? 'interact' : 'melee'] = true;
       }
+    } else if (code === keybinds.ads) {
+      if (adsMode === 'toggle') adsToggled = !adsToggled;
     } else if (code === keybinds.crouch) {
       if (slideMode === 'toggle') {
         slideToggled = !slideToggled;
         slideObservedActive = false;
+      } else {
+        latched.slide = true;
       }
     } else if (code === keybinds.jump) {
       latched.jump = true;
@@ -2236,6 +2470,8 @@ buildSquadRows();
 buildKeybindDrawer();
 syncAdsModeUI();
 syncSlideModeUI();
+syncPointerLockUI();
+syncFullscreenUI();
 syncPauseUI();
 syncVolumeUI();
 wireEvents();

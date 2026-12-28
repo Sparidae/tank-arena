@@ -225,9 +225,10 @@ body:has(#modeArena[aria-pressed="true"]) { grid-template-rows: auto minmax(0, 1
 @media (width < 1600px) {
   .topbar-inner:has(#arenaTransport:not([hidden])) .season-pill { display: none; }
 }
+.stage-actions .mini-btn { height: 34px; font-size: var(--label); padding: 0 8px; }
 @media (1080px <= width < 1390px) {
   #matchCenter { column-gap: 4px; }
-  .topbar-inner:has(#arenaTransport:not([hidden])) :is(.brand-title, .vol-pct), #btnPlayKey { display: none; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) :is(.brand-title, .vol-pct, .stage-actions span), #btnPlayKey { display: none; }
   .topbar-inner:has(#arenaTransport:not([hidden])) .seg button { padding-inline: 6px; }
   .topbar-inner:has(#arenaTransport:not([hidden])) .vol-slider { width: 62px; }
   #arenaTransport > button { padding-inline: 8px; }
@@ -508,7 +509,7 @@ body:has(#modeArena[aria-pressed="true"]) { grid-template-rows: auto minmax(0, 1
 @media (width < 990px) {
   body { grid-template-rows: auto minmax(0, 1fr); }
   .topbar-inner { flex-wrap: wrap; gap: 4px 8px; padding: 4px 8px; height: auto; }
-  .brand-title, .season-pill, .vol-pct { display: none; }
+  .brand-title, .season-pill, .vol-pct, .stage-actions span { display: none; }
   .topbar-inner .seg button { padding-inline: 7px; }
   .vol-slider { width: 64px; }
 }
