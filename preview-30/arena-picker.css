@@ -1,0 +1,280 @@
+.is-3v3 { padding: 8px; }
+.loadout-backdrop.is-3v3 .loadout-modal {
+  width: min(1240px, calc(100vw - 24px));
+  max-height: calc(100svh - 16px);
+  gap: 14px;
+}
+
+.arena-ranks { display: none; }
+.is-3v3 .arena-ranks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 42px;
+}
+.arena-ranks label {
+  --team: var(--blue);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  color: var(--team);
+  font-size: 16px;
+  font-weight: 800;
+}
+.arena-ranks label + label { --team: var(--red); }
+.arena-ranks select {
+  min-width: 0;
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--team) 62%, #19212e);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--team) 12%, #10151e);
+  color: #f2f6ff;
+  color-scheme: dark;
+}
+.arena-ranks select:hover { border-color: var(--team); }
+.is-3v3 .squad-board {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 26px repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.is-3v3 .squad-board::before {
+  content: "";
+  grid-area: 1 / 4;
+  width: 1px;
+  justify-self: center;
+  background: linear-gradient(transparent, #52647f 20% 80%, transparent);
+}
+.arena-slot {
+  --team: var(--blue);
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--team) 32%, #19212e);
+  border-top: 3px solid var(--team);
+  border-radius: 6px;
+  background: linear-gradient(color-mix(in srgb, var(--team) 16%, #10151e), #0b1019 65%);
+}
+.arena-slot:nth-child(n+4) { --team: var(--red); }
+.arena-slot .draft-card-head {
+  padding: 1px 3px;
+  font-size: var(--action);
+  font-weight: 800;
+  color: var(--team);
+}
+.slot-heroes, .slot-weapons {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.slot-heroes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.arena-slot button[data-hero],
+.arena-slot button[data-weapon] {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.slot-heroes button {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  background: linear-gradient(150deg, var(--accent), var(--deep));
+}
+.arena-slot img {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  pointer-events: none;
+}
+.slot-heroes img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.slot-heroes [aria-pressed="false"]:not(:hover) img { filter: saturate(.7) brightness(.78); }
+.slot-weapons button {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-inline: 4px;
+  height: clamp(32px, 5.4vh, 46px);
+  background: #1c2637;
+  color: #dce8f9;
+  font-weight: 700;
+  font-size: clamp(14px, 1.04vw, 16px);
+}
+.slot-weapons img {
+  height: 100%;
+  min-height: 0;
+  padding: 1px 4px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px #0009);
+}
+.arena-slot :is([data-hero], [data-weapon]):hover { border-color: #eff4ff; }
+.arena-slot :is([data-hero], [data-weapon])[aria-pressed="true"] {
+  border-color: var(--gold);
+  box-shadow: 0 0 6px #ffcf4538;
+}
+.slot-heroes [aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 auto;
+  border: 7px solid transparent;
+  border-right-color: var(--gold);
+  border-bottom-color: var(--gold);
+}
+.slot-weapons [aria-pressed="true"] { background: #453719; color: var(--gold); }
+
+.loadout-title { font-size: clamp(19px, 1.6vw, 24px); letter-spacing: .04em; }
+.loadout-actions button { height: 36px; font-size: var(--action); }
+.loadout-close { width: 36px; }
+.arena-slot .roster-ctrl-btn { font: 700 14px/1 var(--numeric); height: 30px; min-width: 52px; color: #dce7f8; }
+.arena-slot .roster-ctrl-btn.human { color: var(--gold); }
+.slot-weapons span { padding-inline: 5px; }
+.arena-slot button:focus-visible { outline: 2px solid #94e7ff; outline-offset: 0; z-index: 1; }
+
+/* The artwork and the selectable area share the same rectangular footprint. */
+.loadout-modal { width: min(1180px, calc(100vw - 36px)); padding: 18px; gap: 16px; }
+.picker-section-title { font-size: 14px; letter-spacing: .04em; color: #c7d7eb; }
+.legend-grid, .weapon-grid { padding: 0; }
+.legend-card, .weapon-card { transform: none; box-shadow: none; border-radius: 6px; }
+.legend-card { height: clamp(136px, 21vh, 174px); }
+.legend-card :is(.legend-name span, .legend-role), .weapon-card-inner { transform: none; }
+.legend-card:is(.active, :hover), .weapon-card:is(.active, :hover) { transform: none; box-shadow: none; }
+.legend-card .legend-portrait, .legend-card:hover .legend-portrait, .legend-card.active .legend-portrait {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: none;
+  filter: none;
+}
+.legend-role { font-size: 13px; padding: 3px 5px; }
+.legend-name { height: 34px; font-size: 16px; }
+.weapon-card { min-width: 0; padding: 10px; }
+.weapon-card-inner { min-width: 0; }
+.weapon-card-head { flex-wrap: wrap; gap: 4px; }
+.weapon-name { font-size: 16px; }
+.weapon-perk { font-size: 13px; }
+.weapon-stats { white-space: normal; font: 600 var(--label)/1.35 var(--numeric); color: #c3d2e8; }
+
+#itemDetails {
+  position: fixed;
+  z-index: 80;
+  width: min(468px, calc(100vw - 20px));
+  max-height: calc(100svh - 20px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--accent) #152031;
+  pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--accent) 58%, var(--line));
+  border-radius: 8px;
+  padding: 14px 16px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--accent) 16%, #101621), #101621 135px);
+  color: #dae4f2;
+  box-shadow: 0 12px 32px #030712a8;
+  font: 15px/1.55 var(--numeric);
+  text-wrap: pretty;
+  font-variant-numeric: tabular-nums;
+}
+#itemDetails.touch-detail, #itemDetails.detail-scroll { pointer-events: auto; touch-action: pan-y; }
+.detail-head { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
+.detail-head img { display: block; object-fit: contain; }
+.detail-portrait { width: 58px; height: 58px; background: var(--accent); border-radius: 5px; }
+.detail-gun { width: 124px; height: 54px; filter: drop-shadow(0 3px 2px #0009); }
+.detail-title { margin: 0; color: #fff; font-size: 23px; line-height: 1.3; }
+.detail-head span { color: #bfcee3; }
+#itemDetails h4 {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 12px 0 4px;
+  color: color-mix(in srgb, var(--accent) 54%, white);
+  font-size: 17px;
+}
+#itemDetails h4 span { margin-left: auto; font-size: 15px; color: var(--text); }
+#itemDetails kbd {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid #647894;
+  border-radius: 3px;
+  color: #ffe292;
+  background: #101824;
+  font: 700 14px/1.4 var(--numeric);
+}
+#itemDetails p { margin: 4px 0 0; }
+#itemDetails dl { display: grid; margin: 6px 0; align-items: baseline; }
+#itemDetails dt { color: #b9cce5; font-size: 14px; }
+#itemDetails dd { margin: 0; font-weight: 700; color: #f5f9ff; }
+#itemDetails .detail-values {
+  grid-template-columns: 1fr auto 1fr;
+  padding-block: 8px;
+  gap: 6px;
+  border-block: 1px solid #344256;
+}
+.detail-values > :nth-child(2) { text-align: center; }
+.detail-values > :last-child { text-align: right; }
+.detail-values dd { font-size: 18px; }
+.detail-pairs { grid-template-columns: auto 1fr auto 1fr; gap: 2px 7px; }
+.detail-pairs dd { text-align: right; white-space: nowrap; }
+.detail-pairs dt:nth-child(4n+3) { margin-left: 10px; }
+#itemDetails .detail-note, #itemDetails .detail-pattern { color: #cad7ea; font-size: 14px; }
+#itemDetails .detail-pattern { padding-top: 5px; line-height: 1.5; }
+@media (max-width: 460px) {
+  #itemDetails { padding: 12px; font-size: 14px; }
+  .detail-values dd { font-size: 15px; }
+  .detail-head { gap: 8px; margin-bottom: 6px; }
+  .detail-portrait { width: 46px; height: 46px; }
+  .detail-gun { width: 100px; height: 44px; }
+  .detail-title { font-size: 18px; }
+  .detail-pairs { grid-template-columns: auto 1fr; }
+  .detail-pairs dt:nth-child(4n+3) { margin-left: 0; }
+}
+
+@media (max-width: 1090px) {
+  .loadout-backdrop.is-3v3 .loadout-modal { gap: 9px; padding: 10px; }
+  .is-3v3 .arena-ranks { gap: 28px; }
+  .is-3v3 .squad-board { grid-template-columns: repeat(3, minmax(0, 1fr)) 16px repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .arena-slot { padding: 4px; gap: 5px; }
+  .slot-weapons button { font-size: 13px; }
+  .slot-weapons span { padding-inline: 1px; }
+}
+@media (max-width: 960px) {
+  .slot-weapons button { grid-template-columns: 1fr; height: 34px; }
+  .slot-weapons span { display: none; }
+}
+@media (max-width: 740px) {
+  .is-3v3 .arena-ranks { gap: 12px; }
+  .arena-ranks label { font-size: 14px; gap: 6px; }
+  .is-3v3 .loadout-head, .is-3v3 .loadout-actions { gap: 4px; }
+  .is-3v3 .loadout-title { font-size: 15px; letter-spacing: 0; }
+  .is-3v3 .loadout-actions button { padding-inline: 6px; font-size: 14px; }
+  .is-3v3 .squad-board { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 4px; }
+  .is-3v3 .squad-board::before { display: none; }
+  .arena-slot { gap: 4px; padding: 3px; }
+  .arena-slot .draft-card-head { font-size: 13px; gap: 2px; padding: 0 2px; }
+  .arena-slot .roster-ctrl-btn { min-width: 38px; font-size: 13px; padding-inline: 3px; }
+  .slot-heroes, .slot-weapons { gap: 2px; }
+  .slot-weapons button { height: 28px; }
+}
+@media (width < 590px) {
+  .arena-ranks label { grid-template-columns: 1fr; gap: 4px; }
+  .loadout-backdrop { padding: 8px; }
+  .loadout-modal { width: 100%; padding: 10px; gap: 10px; }
+  .loadout-head { gap: 4px; }
+  .loadout-title { font-size: 16px; }
+  .legend-grid, .weapon-grid { gap: 6px; }
+  .weapon-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .legend-role { font-size: 12px; padding: 2px; right: 2px; top: 2px; }
+  .legend-name { font-size: 14px; height: 28px; }
+  .legend-card { height: 114px; }
+  .weapon-card { padding: 6px; }
+  .weapon-name { font-size: 14px; }
+  .weapon-perk { display: none; }
+}

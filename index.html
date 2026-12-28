@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./ui/apex-hud.css">
   <link rel="stylesheet" href="./ui/loadout-picker.css">
+  <link rel="stylesheet" href="./preview-30/arena-picker.css">
+  <link rel="stylesheet" href="./preview-30/arena-hud.css">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -40,6 +42,31 @@
         <button id="modeArena" type="button" aria-pressed="false">3v3 竞技场</button>
       </div>
 
+      <div class="match-center" id="matchCenter">
+        <div class="score-row">
+          <b class="score-val blue" id="scoreBlue">0</b>
+          <b class="clock-val" id="matchClock">02:30</b>
+          <b class="score-val red" id="scoreRed">0</b>
+        </div>
+        <div class="center-meta">
+          <span class="alive-count blue" id="aliveBlue">3</span>
+          <span class="ring-badge" id="ringBadge">R1</span>
+          <span class="alive-count red" id="aliveRed">3</span>
+        </div>
+        <div class="transport-bar" id="arenaTransport" hidden>
+          <button id="btnPlay" type="button" class="transport-primary" title="开始 / 暂停 (Space)">
+            <svg><use href="#i-pause"/></svg>
+            <span id="btnPlayText">暂停</span>
+            <kbd id="btnPlayKey">Space</kbd>
+          </button>
+          <button id="btnReset" type="button" class="pill-btn" title="重置本局">
+            <svg><use href="#i-reset"/></svg><span>重置</span>
+          </button>
+          <button id="btnSpeed" type="button" class="pill-btn speed-btn" title="倍速">1×</button>
+          <button id="btnArenaDraft" type="button" class="arena-draft-btn">配置阵容</button>
+        </div>
+      </div>
+
       <span id="mapBadge" class="map-badge" aria-label="当前地图">训练靶场</span>
 
       <div class="seg" role="group" aria-label="视野模式">
@@ -63,7 +90,7 @@
           <div class="side-card blue">
             <div class="side-controls">
               <button type="button" id="p0HeroBtn" class="hero-trigger" aria-label="切换传奇">
-                <span class="hero-trigger-avatar"><img class="hero-trigger-img" id="p0HeroImg" src="./assets/portraits/wraith.svg" alt="恶灵"></span>
+                <span class="hero-trigger-avatar"><img class="hero-trigger-img" id="p0HeroImg" src="./preview-30/portraits/wraith.svg" alt="恶灵"></span>
                 <span class="hero-trigger-name" id="p0HeroName">恶灵</span>
               </button>
               <button type="button" id="p0WeaponBtn" class="weapon-trigger" aria-label="切换武器">
@@ -112,26 +139,13 @@
           <div class="wspec-chip mech"><span>机制</span><b id="wSpecMech">确定性横摆后坐力</b></div>
         </section>
 
-        <!-- Mode 2: 3v3 Arenas Dual-Squad Top Strip -->
+      </div>
+
+      <div class="battle-stage">
         <section class="squad-strip" id="arenaStrip" hidden aria-label="3v3 双方阵容">
           <div class="squad-card blue" id="blueSquad"></div>
-
-          <div class="match-center" id="matchCenter">
-            <div class="score-row">
-              <b class="score-val blue" id="scoreBlue">0</b>
-              <b class="clock-val" id="matchClock">02:30</b>
-              <b class="score-val red" id="scoreRed">0</b>
-            </div>
-            <div class="center-meta">
-              <span class="alive-count blue" id="aliveBlue">3</span>
-              <span class="ring-badge" id="ringBadge">R1</span>
-              <span class="alive-count red" id="aliveRed">3</span>
-            </div>
-          </div>
-
           <div class="squad-card red" id="redSquad"></div>
         </section>
-      </div>
 
       <div class="arena-wrap" id="arenaWrap">
         <canvas id="arena"></canvas>
@@ -213,25 +227,14 @@
         </div>
       </div>
 
-      <footer class="bottom-bar" id="bottomBar">
-        <div class="transport-bar" id="arenaTransport" hidden>
-          <button id="btnPlay" type="button" class="transport-primary" title="开始 / 暂停 (Space)">
-            <svg><use href="#i-pause"/></svg>
-            <span id="btnPlayText">暂停</span>
-            <kbd id="btnPlayKey">Space</kbd>
-          </button>
-          <button id="btnReset" type="button" class="pill-btn" title="重置本局">
-            <svg><use href="#i-reset"/></svg><span>重置</span>
-          </button>
-          <button id="btnSpeed" type="button" class="pill-btn speed-btn" title="倍速">1×</button>
-          <button id="btnArenaDraft" type="button" class="arena-draft-btn">配置阵容</button>
-        </div>
+      </div>
 
+      <footer class="bottom-bar" id="bottomBar">
         <div class="keybar-wrap" id="keybarWrap">
           <span class="keybar-text" id="keybar">
             WASD 自动奔跑 · 鼠标瞄准/左键开枪 · Ctrl 滑铲 · Space 跳跃/艾许冲刺 · Q 技能 · R 换弹 · 4/5/6 打药 · X 取消
           </span>
-          <button id="btnDrawer" type="button" class="mini-btn accent-btn keybind-open-btn" aria-pressed="false">
+          <button id="btnDrawer" type="button" class="mini-btn accent-btn keybind-open-btn" aria-label="按键设置" aria-pressed="false">
             <svg><use href="#i-keys"/></svg><span>按键设置</span>
           </button>
         </div>
@@ -271,12 +274,15 @@
         </div>
       </div>
 
+      <div class="arena-ranks">
+        <label>蓝队段位<select id="blueRank"><option value="">内置 AI</option></select></label>
+        <label>红队段位<select id="redRank"><option value="">内置 AI</option></select></label>
+      </div>
       <div class="squad-board" id="loadoutSquadBoard" hidden></div>
 
       <div class="picker-section">
         <div class="picker-section-title">传奇 LEGEND</div>
         <div class="legend-grid" id="loadoutLegendGrid"></div>
-        <div class="legend-detail" id="loadoutLegendDetail"></div>
       </div>
 
       <div class="picker-section">
@@ -286,6 +292,24 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js"></script>
+  <aside id="itemDetails" role="tooltip" hidden></aside>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "./config/rules.js": "./preview-30/config/rules.js",
+      "./config/weapons.js": "./preview-30/config/weapons.js",
+      "./config/heroes.js": "./preview-30/config/heroes.js",
+      "./config/maps/range.js": "./preview-30/config/maps/range.js",
+      "./config/maps/fragment.js": "./preview-30/config/maps/fragment.js",
+      "./ui/renderer.js": "./preview-30/ui/renderer.js",
+      "./engine/simulation.js": "./preview-30/engine/simulation.js",
+      "./preview-30/config/maps/index.js": "./config/maps/index.js",
+      "./preview-30/engine/geometry.js": "./engine/geometry.js",
+      "./preview-30/engine/bots.js": "./engine/bots.js"
+    }
+  }
+  </script>
+  <script type="module" src="./preview-30/preview.js"></script>
 </body>
 </html>

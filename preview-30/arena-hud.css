@@ -1,0 +1,544 @@
+/* Reading scale shared by the range, match and equipment picker. */
+:root {
+  --muted: #b5c3d6;
+  --label: clamp(13px, .95vw, 15px);
+  --action: clamp(15px, 1.08vw, 17px);
+  --numeric: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  font-family: var(--numeric);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+body { background: #0c1017; }
+:is(button, input, .s2-switch):focus-visible { outline-color: #92efff; }
+:where(.s2-switch, .vol-pct, .season-pill) { font-variant-numeric: tabular-nums; }
+.topbar { background: #141b26; border-color: #313f52; }
+.seg, .volume-ctrl, .map-badge, .s2-switch {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-size: var(--label);
+}
+.s2-switch { height: 34px; padding: 0 6px; }
+.seg { padding: 0; gap: 2px; }
+.seg button { font-size: var(--action); height: 36px; padding: 0 10px; }
+.seg button[aria-pressed="true"] { color: #fff; background: #34455d; }
+.seg button:hover, .s2-switch:hover { background: #283547; }
+.volume-ctrl { gap: 6px; padding: 0; height: 36px; }
+.volume-ctrl .icon-btn { width: 32px; height: 32px; }
+.vol-slider { height: 6px; }
+.vol-pct { font: 650 var(--label)/1 var(--numeric); min-width: 40px; }
+.map-badge { padding-inline: 6px; font-size: var(--action); color: #dbe7f8; }
+.pill-btn, .mini-btn, .transport-primary, .arena-draft-btn {
+  height: 36px;
+  border-radius: 5px;
+  font: 650 var(--action)/1.15 var(--numeric);
+  letter-spacing: 0;
+}
+.pill-btn, .arena-draft-btn { background: #243044; border-color: #3c4d64; color: #f2f6ff; }
+.arena-draft-btn:hover { color: white; background: #314460; box-shadow: none; }
+.transport-primary, .loadout-done-btn, .rematch-btn {
+  background: var(--gold);
+  color: #181407;
+  border: 1px solid transparent;
+  font-weight: 750;
+}
+.transport-primary:hover, .loadout-done-btn:hover, .rematch-btn:hover {
+  color: #181407;
+  background: #ffe08a;
+  box-shadow: none;
+}
+.transport-primary kbd { font: 650 13px/1.15 var(--numeric); color: inherit; background: #8051001c; border-color: #644a2175; }
+
+/* Range stats occupy a single instrument panel, without boxed labels. */
+.stage-col:has(#rangeStrip:not([hidden])) {
+  container: firing / inline-size;
+  padding: 6px 10px;
+}
+.top-strips { gap: 0; background: #161e2a; border-radius: 6px; }
+#rangeStrip { align-items: center; gap: 8px; }
+#rangeStrip :is(.side-card, .range-card), .weapon-spec-strip {
+  border: 0;
+  background: none;
+  padding: 8px 12px;
+}
+#rangeStrip .side-card { display: flex; align-items: center; gap: 16px; }
+.side-controls { gap: 8px; }
+.side-card :is(.hero-trigger, .weapon-trigger) {
+  font-size: var(--action);
+  height: 44px;
+  border: 1px solid #415571;
+  border-radius: 5px;
+  background: #202c3d;
+}
+.side-card :is(.hero-trigger, .weapon-trigger):hover { border-color: var(--gold); }
+.side-card .hero-trigger-avatar { width: 34px; height: 34px; margin: 0; transform: none; }
+.side-card .hero-trigger-img { inset: 0; width: 100%; height: 100%; transform: none; }
+.side-card .weapon-trigger-img { width: 60px; height: 27px; }
+.side-telemetry { flex: 1; flex-wrap: wrap; gap: 5px 10px; }
+.side-telemetry .vitals-stack { width: clamp(80px, 8cqw, 152px); }
+.side-telemetry .supply-pills { margin-left: 0; gap: 14px; }
+.supply-pills span { border: 0; background: none; padding: 0; color: var(--muted); }
+.range-metric { border: none; padding: 0; background: none; }
+.range-metric span, .wspec-chip span { color: var(--muted); font: 550 var(--label)/1.2 var(--numeric); }
+.range-metric b { font: 700 clamp(18px, 1.5vw, 24px)/1.12 var(--numeric); }
+.range-card .range-reset-btn { color: #ffdf7a; }
+.top-strips .weapon-spec-strip {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px 16px;
+  border-top: 1px solid #314157;
+  border-radius: 0;
+}
+.wspec-chip { border: none; padding: 0; background: none; gap: 8px; }
+.wspec-chip b { font: 650 var(--action)/1.3 var(--numeric); }
+.wspec-chip.mech { margin-left: 0; }
+.wspec-chip.mech b { color: color-mix(in srgb, var(--wep-color, #67e8f9) 60%, white); }
+@container firing (width < 1320px) {
+  .top-strips .weapon-spec-strip { display: grid; grid-template-columns: repeat(6, auto); }
+  .wspec-chip { flex-direction: column; gap: 3px; }
+  .wspec-chip b { font-size: 14px; }
+  .side-telemetry .supply-pills { display: none; }
+  .combat-strip.is-range { grid-template-columns: auto minmax(0, 1fr); }
+}
+@container firing (width < 1120px) {
+  #rangeStrip .side-card { flex-direction: column; gap: 6px; }
+  .side-telemetry { flex: none; }
+}
+@container firing (width < 940px) {
+  .top-strips .weapon-spec-strip { grid-template-columns: auto auto auto; }
+  .wspec-chip { flex-direction: row; flex-wrap: wrap; gap: 2px 6px; }
+  .range-card { flex-direction: column; gap: 6px; }
+  .range-metrics { width: 100%; }
+}
+@container firing (width < 780px) {
+  .combat-strip.is-range { grid-template-columns: 1fr; gap: 0; }
+  #rangeStrip .side-card { flex-direction: row; justify-content: center; padding: 6px; }
+  .range-card { flex-direction: row; }
+  .side-telemetry { display: none; }
+  .top-strips .weapon-spec-strip { grid-template-columns: auto auto; }
+  .arena-wrap { height: calc(100% - 112px); overflow: visible; }
+  .arena-wrap .apex-hud { top: 100%; bottom: auto; margin-top: 6px; }
+  .keybar-text { display: none; }
+}
+@container firing (width < 495px) {
+  .top-strips .weapon-spec-strip { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .wspec-chip { flex-direction: column; white-space: normal; }
+  .wspec-chip b { font-size: 13px; }
+  .wspec-chip.mech { grid-column: 1 / -1; flex-direction: row; }
+  .wspec-chip:nth-child(4) { grid-column: 1 / 3; }
+  #rangeStrip .range-card, .top-strips .weapon-spec-strip { padding: 5px 6px; }
+  .range-metric b { font-size: 15px; }
+  .range-reset-btn { padding: 0 5px; font-size: 13px; }
+}
+@container firing (width < 360px) {
+  #rangeStrip .side-controls { gap: 4px; }
+  .side-card .weapon-trigger-img { width: 40px; }
+  .side-card :is(.hero-trigger, .weapon-trigger) { font-size: 14px; }
+  .range-metrics { gap: 3px; }
+  .range-metric span { font-size: 12px; }
+}
+
+/* Keep the firing range in the original three-row layout. */
+.battle-stage, .squad-strip:not([hidden]), .transport-bar:not([hidden]) { display: contents; }
+body { grid-template-columns: minmax(0, 1fr); }
+.topbar, .workspace { min-width: 0; }
+body:has(#modeArena[aria-pressed="true"]) { grid-template-rows: auto minmax(0, 1fr); }
+.workspace:has(#arenaStrip:not([hidden])) { max-width: none; }
+.stage-col:has(#arenaStrip:not([hidden])) {
+  container: stage / size;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0;
+  padding: 2px;
+}
+.top-strips:has(#rangeStrip[hidden]), .bottom-bar:has(#keybarWrap[hidden]) { display: none; }
+.battle-stage:has(#arenaStrip:not([hidden])), .battle-stage:has(#arenaStrip:not([hidden])) + .bottom-bar {
+  --rail: clamp(clamp(76px, 5.3cqw, 104px), 50cqw - 88cqh - 4px, 156px);
+}
+.battle-stage:has(#arenaStrip:not([hidden])) {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr) var(--rail);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "blue map red";
+  gap: 4px;
+  align-self: center;
+  height: min(100%, (100cqw - 2 * var(--rail) - 8px) * .567 + 6px);
+  min-height: 0;
+  min-width: 0;
+}
+.battle-stage:has(#arenaStrip:not([hidden])):has(#playHud:not([hidden])) { height: 100%; }
+.battle-stage:has(#arenaStrip:not([hidden])) .arena-wrap {
+  grid-area: map;
+  border-radius: 4px;
+}
+
+/* Keep the clock, controls and view settings on one line where they fit. */
+#matchCenter:has(#arenaTransport[hidden]) { display: none; }
+.topbar-inner:has(#arenaTransport:not([hidden])) {
+  max-width: none;
+  min-height: 54px;
+  height: auto;
+  padding: 3px 8px;
+  gap: 5px 8px;
+}
+#matchCenter {
+  flex: 1;
+  grid-template-columns: 1fr auto 166px auto 1fr;
+  gap: 1px 7px;
+  padding: 0;
+  background: none;
+  border: 0;
+  align-items: center;
+}
+.score-row, .center-meta { grid-column: 3; }
+.score-row { align-items: baseline; gap: 12px; }
+.score-val, .clock-val {
+  font: 750 26px/1 var(--numeric);
+  letter-spacing: 0;
+  min-width: 2ch;
+}
+.score-val.blue { text-align: right; }
+.clock-val { font-size: 24px; }
+.center-meta { min-width: 132px; gap: 6px; justify-content: space-between; }
+.alive-count, .ring-badge {
+  padding: 0;
+  font: 650 13px/1.3 var(--numeric);
+  border: 0;
+  background: none;
+  letter-spacing: 0;
+}
+.alive-count::after { content: "人"; }
+.ring-badge { color: #ced9ec; }
+.ring-badge.shrinking { padding-inline: 5px; }
+#arenaTransport > button { grid-row: 1 / 3; height: 36px; }
+#btnPlay { grid-column: 1; justify-self: end; }
+#btnReset { grid-column: 2; white-space: nowrap; }
+#btnSpeed { grid-column: 4; }
+#btnArenaDraft { grid-column: 5; justify-self: start; }
+@media (width >= 1080px) {
+  .topbar-inner:has(#arenaTransport:not([hidden])) .volume-ctrl { margin-left: 0; }
+}
+@media (1390px <= width < 1560px) {
+  .topbar-inner:has(#arenaTransport:not([hidden])) .vol-pct, #btnPlayKey { display: none; }
+}
+@media (width < 1600px) {
+  .topbar-inner:has(#arenaTransport:not([hidden])) .season-pill { display: none; }
+}
+@media (1080px <= width < 1390px) {
+  #matchCenter { column-gap: 4px; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) :is(.brand-title, .vol-pct), #btnPlayKey { display: none; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) .seg button { padding-inline: 6px; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) .vol-slider { width: 62px; }
+  #arenaTransport > button { padding-inline: 8px; }
+}
+@media (1080px <= width < 1160px) {
+  .topbar-inner:has(#arenaTransport:not([hidden])) { column-gap: 4px; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) .brand-wrap { gap: 4px; margin-right: 0; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) .seg button { padding-inline: 4px; font-size: 14px; }
+  #arenaTransport > button { padding-inline: 6px; font-size: 14px; }
+}
+@media (width < 1080px) {
+  .topbar-inner:has(#arenaTransport:not([hidden])) { flex-wrap: wrap; }
+  #matchCenter { order: 2; flex-basis: 100%; }
+  .workspace:has(#arenaStrip:not([hidden])) .drawer { top: 0; }
+}
+
+/* The three players share a single team rail. */
+#blueSquad { grid-area: blue; --team: var(--blue); }
+#redSquad { grid-area: red; --team: var(--red); }
+.squad-card:is(.blue, .red) {
+  container: team / size;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  border: 1px solid color-mix(in srgb, var(--team) 30%, var(--bg));
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--team) 6%, #10151e);
+}
+.squad-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas: "ctrl ability" "hero hero" "weapon weapon" "bars bars" "value value";
+  align-content: center;
+  gap: clamp(2px, .73cqh, 8px) 0;
+  padding: 0 clamp(1px, 2cqw, 8px);
+  border-radius: 0;
+  background: none;
+}
+.squad-row + .squad-row { border-top: 1px solid color-mix(in srgb, var(--team) 22%, var(--bg)); }
+.squad-row.ko { opacity: .82; }
+.squad-row.ko img { opacity: .55; }
+.squad-row .ctrl-pill, .squad-row .ko-badge {
+  display: grid;
+  place-content: center;
+  min-width: 32px;
+  height: 28px;
+  padding: 0 2px;
+  font: 700 13px/1 var(--numeric);
+}
+.squad-row .ctrl-pill { grid-area: ctrl; justify-self: start; color: #e1ebfa; border-color: #53637c; }
+.squad-row .ctrl-pill.human { color: var(--gold); border-color: #bc9435; }
+.squad-row .ko-badge { grid-area: ability; justify-self: end; background: none; border: none; }
+.squad-row .ko-badge.dead { color: #ffb4a0; }
+.squad-row :is(.hero-trigger, .weapon-trigger) {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 2px;
+  font-size: clamp(15px, 19cqw, 17px);
+  line-height: 1.2;
+}
+.squad-card.red .squad-row .weapon-trigger { border: 0; }
+.squad-row .hero-trigger { grid-area: hero; }
+.squad-row .hero-trigger-avatar {
+  margin: 0;
+  width: min(90%, clamp(30px, 21cqh - 82px, 88px));
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 4px;
+  transform: none;
+  border: 1px solid color-mix(in srgb, var(--team) 65%, var(--bg));
+}
+.squad-row .hero-trigger-img { inset: 0; width: 100%; height: 100%; transform: none; }
+.squad-row .weapon-trigger { grid-area: weapon; font-size: clamp(14px, 18cqw, 16px); gap: 0; }
+.squad-row .weapon-trigger-img { display: block; width: 100%; height: clamp(20px, 5cqh, 42px); }
+.squad-row .weapon-trigger-name { color: #d6e4f6; font-weight: 600; }
+.squad-row button:hover :is(.hero-trigger-name, .weapon-trigger-name) { color: var(--gold); }
+.squad-row .squad-vitals { grid-area: bars; min-width: 0; margin-inline: 3px; }
+.squad-card .squad-row .squad-num { grid-area: value; text-align: center; color: #f4f7fc; font: 700 var(--action)/1 var(--numeric); }
+.squad-vitals .hp-track { height: 5px; }
+.squad-vitals .shield-segs { height: 7px; }
+
+/* Short windows trade label space for the map, without removing controls. */
+@container team (height < 565px) {
+  .squad-row { gap: 2px 0; }
+  .squad-row .hero-trigger-avatar { width: clamp(26px, 26cqh - 92px, 48px); }
+  .squad-row .weapon-trigger-img { height: 20px; }
+}
+@container team (height < 460px) {
+  .squad-row .weapon-trigger-name { display: none; }
+}
+@container team (height < 400px) {
+  .squad-row .hero-trigger-name, .squad-row .squad-num { display: none; }
+  .squad-row .hero-trigger-avatar { width: 28px; }
+}
+@container team (height < 300px) {
+  .squad-row {
+    grid-template-areas: "ctrl ability" "hero weapon" "bars bars";
+    gap: 2px;
+  }
+}
+/* Keep all firing lanes visible during manual arena play. */
+#arenaStrip:not([hidden]) + #arenaWrap:has(#playHud:not([hidden])) {
+  height: calc(100% - 64px);
+  overflow: visible;
+}
+@container stage (width >= 960px) {
+  .bottom-bar {
+    grid-area: 1 / 1;
+    place-self: end;
+    z-index: 1;
+    margin: 0 calc(var(--rail) + 10px) 12px 0;
+  }
+  .keybar-text {
+    position: absolute;
+    right: 8px;
+    bottom: 64px;
+    max-width: calc(100% - 16px);
+    white-space: normal;
+    padding: 8px 12px;
+    background: var(--panel);
+    color: var(--text);
+    border-radius: 4px;
+  }
+  .keybar-wrap:not(:hover, :focus-within) .keybar-text { display: none; }
+}
+/* Reserve the actual keybind control's half-width at the right edge. */
+@container stage (960px <= width < 1250px) {
+  #btnDrawer span { display: none; }
+  .apex-hud { left: calc(50% - 24px); }
+}
+@container stage (width >= 1250px) {
+  .apex-hud { left: clamp(50% - 56px, 100% - 635px, 50%); }
+}
+/* Keep the information legible even where the control strip is short. */
+.apex-hud .hud-panel { background: #101823f7; border-color: #3c4c63; }
+.apex-hud .hud-vitals { border-width: 1px; }
+.apex-hud .hud-speed, .ability-card span, .wep-mech, .heal-progress,
+.state-badge, .tac-pill, .supply-pills span, .vitals-num,
+.apex-hud .heal-slot span, .apex-hud kbd {
+  font: 650 var(--label)/1.15 var(--numeric);
+  letter-spacing: 0;
+}
+.apex-hud :is(.ability-card strong, .wep-card strong, .wep-card span, .heal-slot b) {
+  font: 700 var(--action)/1.15 var(--numeric);
+}
+.apex-hud .hud-ehp { font: 750 18px/1 var(--numeric); text-shadow: none; }
+.apex-hud .wep-card { border: 0; padding: 2px 4px; }
+.apex-hud .wep-card span { color: #fff; white-space: nowrap; }
+.apex-hud .ability-card span, .apex-hud .heal-slot span { color: #d8e4f3; }
+.apex-hud .heal-slot { background: none; box-shadow: none; }
+.heal-slot.empty, .supply-pills span.empty { opacity: .65; }
+.heal-slot.active { background: #174c43; }
+.apex-hud .hud-loadout { min-width: 0; }
+.arena-wrap { container: battlefield / size; }
+
+@container stage (width > 0px) {
+  .apex-hud { top: 100%; bottom: auto; margin-top: 5px; width: max-content; max-width: none; }
+  .apex-hud .hud-panel { padding: 4px 8px; gap: 3px; box-shadow: none; }
+  .apex-hud .hud-vitals { width: 214px; }
+  .apex-hud .hud-loadout { grid-template-columns: 196px auto; align-content: center; }
+  .hud-loadout .weapon-row { grid-area: 1 / 1; }
+  .hud-loadout .wep-mech { grid-area: 2 / 1; }
+  .hud-loadout .heal-row { grid-area: 1 / 2 / 3; align-self: center; }
+  .hud-loadout .heal-progress { grid-area: 2 / 2; }
+  .hud-loadout:has(.heal-progress:not([hidden])) .heal-row { grid-row: 1; }
+}
+.hud-loadout .heal-row { grid-template-columns: repeat(3, max-content); }
+.heal-slot { padding: 3px 5px; }
+.heal-icon { width: 22px; height: 22px; }
+.apex-hud .ability-card { grid-template-columns: auto auto; min-width: 0; gap: 2px 5px; padding: 3px 5px; }
+.ability-card kbd { grid-row: 1 / 3; align-self: center; }
+
+@container battlefield (width < 1130px) {
+  .apex-hud .heal-slot span { display: none; }
+  .apex-hud .hud-panel { padding-inline: 5px; }
+  .apex-hud .hud-vitals { width: 180px; }
+  .apex-hud .heal-slot { gap: 3px; padding-inline: 3px; }
+  .apex-hud .heal-icon { width: 18px; height: 18px; }
+  .hud-vitals-top { gap: 4px; }
+  .apex-hud .state-badge { padding-inline: 3px; }
+}
+@container battlefield (width < 875px) {
+  .apex-hud { gap: 4px; }
+  .apex-hud .ability-card { gap: 2px; padding-inline: 2px; }
+  .apex-hud .hud-vitals { width: 130px; }
+  .apex-hud .hud-speed { display: none; }
+  .apex-hud .hud-loadout { column-gap: 4px; }
+  .apex-hud .heal-slot { gap: 2px; padding-inline: 1px; }
+  .apex-hud .heal-icon { width: 15px; height: 15px; }
+  .heal-slot b { padding: 0; }
+}
+@container stage (width < 960px) {
+  .keybar-text { display: none; }
+  .bottom-bar { min-height: 32px; }
+}
+@container stage ((width < 900px) and (aspect-ratio >= 4/3)) or (width < 735px) {
+  #arenaStrip:not([hidden]) + #arenaWrap:has(#playHud:not([hidden])) { height: calc(100% - 110px); }
+}
+@container battlefield (width < 735px) {
+  .apex-hud { display: grid; width: min(100%, 475px); max-width: 100%; grid-template-columns: minmax(0, 1fr) auto; }
+  .apex-hud .hud-panel { width: auto; padding: 3px 4px; gap: 2px; }
+  .apex-hud .hud-loadout { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; column-gap: 6px; }
+  .hud-loadout .weapon-row { grid-area: 1 / 1; }
+  .hud-loadout .wep-mech { grid-area: 2 / 1; }
+  .hud-loadout .heal-row { grid-area: 1 / 2 / 3; align-self: center; gap: 3px; }
+  .hud-loadout .heal-progress { grid-area: 2 / 2; }
+  .hud-loadout:has(.heal-progress:not([hidden])) .heal-row { grid-row: 1; }
+  .apex-hud :is(.ability-card strong, .wep-card strong, .wep-card span) { font-size: 14px; }
+  .apex-hud .wep-card { gap: 2px; }
+  .apex-hud .ability-card { padding-block: 1px; }
+  .apex-hud .heal-slot { padding-block: 1px; }
+  .apex-hud .heal-slot kbd { padding-inline: 2px; }
+}
+@container battlefield (width < 365px) {
+  .apex-hud .hud-vitals-top .state-badge, .apex-hud .heal-slot kbd { display: none; }
+}
+
+/* Portrait layouts put each squad across the full width of the playfield. */
+@container stage (width < 900px) and (aspect-ratio < 4/3) {
+  .battle-stage:has(#arenaStrip:not([hidden])) {
+    grid-template-areas: "blue" "map" "red";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: min(100%, 56cqw + 340px);
+    gap: 6px;
+  }
+  .squad-card:is(.blue, .red) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+    container-type: normal;
+  }
+  .squad-row {
+    grid-template-areas: "ctrl ability" "hero hero" "weapon weapon" "bars bars";
+    padding: 4px;
+    gap: 3px;
+  }
+  .squad-row + .squad-row { border-top: none; border-left: 1px solid var(--line); }
+  .squad-row .hero-trigger, .squad-row .weapon-trigger {
+    grid-template-columns: minmax(0, 1fr) auto;
+    font-size: 13px;
+  }
+  .squad-row .hero-trigger-avatar { width: min(32px, 100%); }
+  .squad-row .weapon-trigger-img { height: 24px; }
+  .squad-row .squad-num { display: none; }
+}
+@media (width < 680px) {
+  .seg button { font-size: 14px; }
+  .brand-wrap { gap: 4px; }
+  #matchCenter .center-meta { min-width: 124px; }
+  #matchCenter .score-row { gap: 7px; }
+  #matchCenter .score-val { min-width: 1.5ch; }
+  .s2-switch { padding-inline: 3px; }
+  #matchCenter { grid-template-columns: 1fr auto auto 1fr; gap: 4px; }
+  .score-row { grid-column: 1 / 3; justify-self: end; margin-right: 10px; }
+  .center-meta { grid-column: 3 / 5; justify-self: start; }
+  #arenaTransport > button { grid-row: 2; padding-inline: 8px; font-size: 14px; }
+  #btnSpeed { grid-column: 3; }
+  #btnArenaDraft { grid-column: 4; }
+  #btnPlayKey { display: none; }
+}
+@media (width < 990px) {
+  body { grid-template-rows: auto minmax(0, 1fr); }
+  .topbar-inner { flex-wrap: wrap; gap: 4px 8px; padding: 4px 8px; height: auto; }
+  .brand-title, .season-pill, .vol-pct { display: none; }
+  .topbar-inner .seg button { padding-inline: 7px; }
+  .vol-slider { width: 64px; }
+}
+@media (width < 670px) {
+  .topbar-inner { justify-content: center; }
+  .brand-wrap { order: -1; margin-right: auto; gap: 4px; }
+  .volume-ctrl { order: -1; margin-left: 0; }
+  .map-badge { order: -1; background: none; border: none; padding: 0; margin-right: auto; }
+  .topbar-inner .seg { width: calc(50% - 4px); }
+  .topbar-inner .seg button { padding-inline: 0; flex: 1; }
+  .drawer { top: 80px; }
+  .vol-slider { width: 48px; }
+}
+
+/* Keyboard remapping and end-of-match summaries. */
+.keybar-text { font: 500 var(--label)/1.45 var(--numeric); color: #c5d3e6; }
+.keybar-wrap { gap: 12px; }
+.drawer-head strong { font-size: 18px; color: var(--text); }
+.drawer-head .mini-btn { font-size: 14px; height: 32px; }
+.drawer-head .icon-btn { width: 32px; height: 32px; }
+.drawer-body { gap: 12px; scrollbar-color: #566b88 #10151e; scrollbar-width: thin; }
+.keybind-list { gap: 0; }
+.slide-mode-row, .keybind-row {
+  font-size: 15px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 5px 2px;
+}
+.keybind-row + .keybind-row { border-top: 1px solid #293445; }
+.slide-mode-row .seg button, .keybind-btn { font: 650 14px/1.2 var(--numeric); height: 32px; }
+.keybind-btn { min-width: 92px; }
+.match-card { min-width: min(388px, 95%); padding: 24px; gap: 18px; }
+.winner-tag { font-size: 30px; letter-spacing: .03em; }
+.stat-col { gap: 6px; padding: 6px 14px; background: none; border: 0; font-size: 16px; }
+.stat-col strong { font-size: 18px; }
+.rematch-btn { font-size: 16px; height: 42px; }
+@container battlefield (width < 440px) or (height < 350px) {
+  .match-card { gap: 6px; padding: 6px 12px; }
+  .winner-tag { font-size: 21px; }
+  .stat-col { font-size: 14px; gap: 2px; padding: 2px 8px; }
+  .rematch-btn { height: 34px; }
+}
