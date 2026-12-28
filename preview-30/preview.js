@@ -2935,7 +2935,7 @@ if (initMap === 'hammond' || initMap === 'fragment') {
 if (initParams.get('mode') === 'arena') {
   app.mode = 'arena';
 }
-const versionTag = S3_VERSION || 'v0.7.3';
+const versionTag = S3_VERSION || 'v0.7.4';
 document.title = `Apex Tanks · S3 ${versionTag}`;
 setText($('versionBadge'), `S3 · ${versionTag}`);
 const s2Switch = $('s2Switch');

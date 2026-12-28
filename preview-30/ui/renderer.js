@@ -280,369 +280,418 @@ function paintHammond(c, map) {
   const { width: w, height: h } = map;
   const cx = map.cx ?? w / 2;
   const cy = map.cy ?? h / 2;
+  const sc = map.scale ?? 0.68;
+  const hx = (rx) => cx + rx * sc;
+  const hy = (ry) => cy - ry * sc;
+  const hs = (hu) => hu * sc;
 
   c.save();
   c.setTransform(0.5, 0, 0, 0.5, PAD / 2, PAD / 2);
 
-  // 1. Outer frame border
-  rect(c, -PAD, -PAD, w + PAD * 2, h + PAD * 2, '#0d161e');
-  rect(c, -10, -10, w + 20, h + 20, '#5a7185');
+  // 1. Outer border frame
+  rect(c, -PAD, -PAD, w + PAD * 2, h + PAD * 2, '#0c151d');
+  rect(c, -10, -10, w + 20, h + 20, '#5a7288');
 
-  // Clip all battlefield terrain strictly inside [0, w] x [0, h]
   c.save();
   c.beginPath();
   c.rect(0, 0, w, h);
   c.clip();
 
-  // 2. Olympus manicured twilight grass basin + topographic contour terraces
-  const turf = c.createRadialGradient(cx, cy, 760, cx, cy, 2150);
-  turf.addColorStop(0, '#27423c');
-  turf.addColorStop(0.65, '#1f3632');
-  turf.addColorStop(1, '#162726');
+  // 2. Olympus manicured twilight grass valley + natural circular contours
+  const turf = c.createRadialGradient(cx, cy, hs(1500), cx, cy, hs(3300));
+  turf.addColorStop(0, '#2a473e');
+  turf.addColorStop(0.62, '#1f3731');
+  turf.addColorStop(1, '#152524');
   rect(c, 0, 0, w, h, turf);
 
-  // Subtle Olympus architectural lawn strips
-  c.fillStyle = 'rgba(130, 195, 175, 0.032)';
-  for (let x = 0; x < w; x += 120) {
-    c.fillRect(x, 0, 60, h);
-  }
-  c.strokeStyle = 'rgba(124, 184, 168, 0.11)';
+  c.strokeStyle = 'rgba(130, 194, 174, 0.10)';
   c.lineWidth = 4;
-  for (const r of [1320, 1460, 1620]) {
+  for (const rHu of [2450, 2720, 2980]) {
     c.beginPath();
-    c.arc(cx, cy, r, 0, Math.PI * 2);
+    c.arc(cx, cy, hs(rHu), 0, Math.PI * 2);
     c.stroke();
   }
 
-  // 3. West & East paved approach aprons (subtle Blue/Red spawn orientation tint)
-  const westApron = c.createLinearGradient(0, 0, 820, 0);
-  westApron.addColorStop(0, '#22384c');
-  westApron.addColorStop(1, '#293744');
-  c.fillStyle = westApron;
-  c.fillRect(0, 520, 820, 1520);
+  // 3. Outer Circular Promenade & Approach Plaza ("哈蒙德外部一圈")
+  // Subtle Blue/Red west-east spawn plaza decks outside the circular promenade
+  const westDeck = c.createLinearGradient(0, 0, hx(-2250), 0);
+  westDeck.addColorStop(0, '#213649');
+  westDeck.addColorStop(1, '#2a3744');
+  c.fillStyle = westDeck;
+  c.fillRect(0, hy(1100), hx(-2250), hs(2200));
 
-  const eastApron = c.createLinearGradient(w - 820, 0, w, 0);
-  eastApron.addColorStop(0, '#293744');
-  eastApron.addColorStop(1, '#3b2e3a');
-  c.fillStyle = eastApron;
-  c.fillRect(w - 820, 520, 820, 1520);
+  const eastDeck = c.createLinearGradient(hx(2250), 0, w, 0);
+  eastDeck.addColorStop(0, '#2a3744');
+  eastDeck.addColorStop(1, '#392c38');
+  c.fillStyle = eastDeck;
+  c.fillRect(hx(2250), hy(1100), w - hx(2250), hs(2200));
 
-  // Apron border trim lines
-  c.strokeStyle = '#485f73';
-  c.lineWidth = 6;
-  c.beginPath();
-  c.moveTo(0, 520); c.lineTo(820, 520);
-  c.moveTo(0, 2040); c.lineTo(820, 2040);
-  c.moveTo(w - 820, 520); c.lineTo(w, 520);
-  c.moveTo(w - 820, 2040); c.lineTo(w, 2040);
-  c.stroke();
-
-  // 4. Outer Circular Concourse Ring ("哈蒙德外部一圈")
+  // Main concentric Olympus concrete circular ring around Hammond Labs (R = 2560 HU)
   c.fillStyle = '#2d3946';
   c.beginPath();
-  c.arc(cx, cy, 1210, 0, Math.PI * 2);
+  c.arc(cx, hy(80), hs(2540), 0, Math.PI * 2);
   c.fill();
-
-  c.strokeStyle = '#536a7f';
-  c.lineWidth = 8;
-  c.beginPath();
-  c.arc(cx, cy, 1210, 0, Math.PI * 2);
+  c.strokeStyle = '#536c82';
+  c.lineWidth = 7;
   c.stroke();
 
-  // Stepped mid-concourse ring deck
+  // Stepped inner outer-ring terrace (R = 2160 HU) + radial expansion joints
   c.fillStyle = '#273340';
   c.beginPath();
-  c.arc(cx, cy, 1060, 0, Math.PI * 2);
+  c.arc(cx, hy(80), hs(2160), 0, Math.PI * 2);
   c.fill();
 
-  // Radial architectural pavement expansion seams across the outer concourse ring
   c.save();
   c.beginPath();
-  c.arc(cx, cy, 1206, 0, Math.PI * 2);
-  c.arc(cx, cy, 740, 0, Math.PI * 2, true);
+  c.arc(cx, hy(80), hs(2535), 0, Math.PI * 2);
+  c.arc(cx, hy(142), hs(1529), 0, Math.PI * 2, true);
   c.clip();
-  c.strokeStyle = 'rgba(176, 204, 226, 0.09)';
+  c.strokeStyle = 'rgba(182, 212, 234, 0.085)';
   c.lineWidth = 4;
   for (let i = 0; i < 24; i++) {
     const a = (i * Math.PI) / 12;
     c.beginPath();
-    c.moveTo(cx + Math.cos(a) * 740, cy + Math.sin(a) * 740);
-    c.lineTo(cx + Math.cos(a) * 1210, cy + Math.sin(a) * 1210);
+    c.moveTo(cx + Math.cos(a) * hs(1500), hy(80) + Math.sin(a) * hs(1500));
+    c.lineTo(cx + Math.cos(a) * hs(2540), hy(80) + Math.sin(a) * hs(2540));
     c.stroke();
   }
-  c.strokeStyle = 'rgba(176, 204, 226, 0.14)';
+  c.strokeStyle = 'rgba(182, 212, 234, 0.14)';
   c.beginPath();
-  c.arc(cx, cy, 980, 0, Math.PI * 2);
+  c.arc(cx, hy(80), hs(2160), 0, Math.PI * 2);
   c.stroke();
   c.restore();
 
-  // 5. Iconic Olympus Decorative Water Features (North twin pools & South turquoise cove)
-  // North twin curved reflecting basins flanking the Waterfall walkway (glass-topped shallow water)
-  for (const [startA, endA] of [[-Math.PI * 0.72, -Math.PI * 0.56], [-Math.PI * 0.44, -Math.PI * 0.28]]) {
+  // 4. Iconic Olympus Outer Water Channels & South Reflecting Cove + Footbridge (from 3D slice!)
+  // NW & NE curved water moat bands flanking Waterfall approach
+  for (const [a0, a1] of [[-Math.PI * 0.80, -Math.PI * 0.64], [-Math.PI * 0.36, -Math.PI * 0.20]]) {
     c.save();
     c.beginPath();
-    c.arc(cx, cy, 910, startA, endA);
-    c.arc(cx, cy, 780, endA, startA, true);
+    c.arc(cx, hy(142), hs(2560), a0, a1);
+    c.arc(cx, hy(142), hs(2320), a1, a0, true);
     c.closePath();
-    c.fillStyle = '#1b5875';
+    c.fillStyle = '#1b5a78';
     c.fill();
-    c.strokeStyle = '#4fb6d9';
+    c.strokeStyle = '#53bee3';
     c.lineWidth = 5;
     c.stroke();
-    // Subtle translucent bridge slats across water deck
+    c.restore();
+  }
+
+  // North Waterfall approach walkway straight into North Vestibule
+  rect(c, hx(-310), 0, hs(620), hy(1940), '#324150');
+  rect(c, hx(-240), 0, 8, hy(1950), '#e8683299');
+  rect(c, hx(240) - 8, 0, 8, hy(1950), '#e8683299');
+
+  // South Iconic Curved Turquoise Reflecting Pool (exact from lower slice ry = -2050..-2400!)
+  c.save();
+  c.beginPath();
+  c.arc(cx, hy(-340), hs(2050), Math.PI * 0.34, Math.PI * 0.66);
+  c.arc(cx, hy(-340), hs(1780), Math.PI * 0.66, Math.PI * 0.34, true);
+  c.closePath();
+  c.fillStyle = '#1a5f80';
+  c.fill();
+  c.strokeStyle = '#55c4e8';
+  c.lineWidth = 6;
+  c.stroke();
+  c.restore();
+
+  // Straight South Overlook Footbridge (extending south from the Front Portico!)
+  rect(c, hx(-220), hy(-1930), hs(440), h - hy(-1930), '#354555');
+  rect(c, hx(-220), hy(-1930), 8, h - hy(-1930), '#8aa5bc');
+  rect(c, hx(220) - 8, hy(-1930), 8, h - hy(-1930), '#8aa5bc');
+  rect(c, hx(-150), hy(-1940), 8, h - hy(-1940), '#e86832aa');
+  rect(c, hx(150) - 8, hy(-1940), 8, h - hy(-1940), '#e86832aa');
+
+  // 5. HAMMOND LABS TRUE INTERIOR FLOORPLAN (exact zones from hammond_walkable_floors.png!)
+  // 5a. Main Floor (-6120): North Semi-Circular Glass Rotunda + West/East Wings + South Portico
+  c.save();
+  c.beginPath();
+  // North semi-circle (R = 1529 around (0, 142))
+  c.arc(cx, hy(142), hs(1529), Math.PI, 0);
+  // North vestibule
+  c.rect(hx(-335), hy(1950), hs(670), hs(340));
+  // West & East rounded protruding wings
+  c.rect(hx(-2280), hy(727), hs(4560), hs(1407));
+  // South sweeping curved lower corners + front portico
+  c.arc(hx(-940), hy(-680), hs(780), Math.PI * 0.5, Math.PI);
+  c.arc(hx(940), hy(-680), hs(780), 0, Math.PI * 0.5);
+  c.rect(hx(-940), hy(-680), hs(1880), hs(780));
+  c.rect(hx(-305), hy(-1410), hs(610), hs(520));
+  c.fillStyle = '#313f4f';
+  c.fill();
+  c.clip();
+
+  // Crisp 80px futuristic Olympus white-slate laboratory floor grid
+  c.strokeStyle = 'rgba(195, 222, 242, 0.08)';
+  c.lineWidth = 3;
+  for (let x = hx(-2320); x <= hx(2320); x += 80) {
+    c.beginPath(); c.moveTo(x, hy(2000)); c.lineTo(x, hy(-1960)); c.stroke();
+  }
+  for (let y = hy(2000); y <= hy(-1960); y += 80) {
+    c.beginPath(); c.moveTo(hx(-2320), y); c.lineTo(hx(2320), y); c.stroke();
+  }
+
+  // North Rotunda inner circular deck + signature Hammond vermilion-orange floor guide ring
+  c.fillStyle = '#374759';
+  c.beginPath();
+  c.arc(cx, hy(242), hs(1019), Math.PI, 0);
+  c.closePath();
+  c.fill();
+
+  c.strokeStyle = '#e86832cc';
+  c.lineWidth = 9;
+  c.beginPath();
+  c.arc(cx, hy(790), hs(315), 0, Math.PI * 2);
+  c.stroke();
+
+  c.strokeStyle = 'rgba(120, 218, 248, 0.22)';
+  c.lineWidth = 5;
+  c.setLineDash([24, 18]);
+  c.beginPath();
+  c.arc(cx, hy(142), hs(1275), Math.PI * 1.12, Math.PI * 1.88);
+  c.stroke();
+  c.setLineDash([]);
+
+  // 5b. Curved Side Stairways (teal-tinted stepped ramps connecting Wings -> Sunken Blue Hall!)
+  for (const side of [-1, 1]) {
+    c.save();
+    c.beginPath();
+    if (side < 0) {
+      c.arc(hx(-940), hy(-680), hs(760), Math.PI * 0.52, Math.PI * 0.99);
+      c.arc(hx(-940), hy(-680), hs(160), Math.PI * 0.99, Math.PI * 0.52, true);
+    } else {
+      c.arc(hx(940), hy(-680), hs(760), Math.PI * 0.01, Math.PI * 0.48);
+      c.arc(hx(940), hy(-680), hs(160), Math.PI * 0.48, Math.PI * 0.01, true);
+    }
+    c.closePath();
+    c.fillStyle = '#264454';
+    c.fill();
+    // Stepped stair treads radiating cleanly down into the sunken hall
     c.clip();
-    c.strokeStyle = 'rgba(182, 238, 255, 0.16)';
-    c.lineWidth = 6;
-    for (let r = 795; r <= 895; r += 26) {
+    c.strokeStyle = 'rgba(132, 224, 248, 0.24)';
+    c.lineWidth = 4;
+    for (let k = 1; k <= 7; k++) {
+      const ang = side < 0 ? (Math.PI * (0.54 + k * 0.055)) : (Math.PI * (0.46 - k * 0.055));
       c.beginPath();
-      c.arc(cx, cy, r, startA, endA);
+      c.moveTo(hx(side * 940) + Math.cos(ang) * hs(150), hy(-680) + Math.sin(ang) * hs(150));
+      c.lineTo(hx(side * 940) + Math.cos(ang) * hs(770), hy(-680) + Math.sin(ang) * hs(770));
       c.stroke();
     }
     c.restore();
   }
 
-  // North Waterfall Approach Walkway leading straight into North Main Door
-  rect(c, cx - 144, 0, 288, 568, '#324150');
-  rect(c, cx - 144, 0, 8, 568, '#5a738a');
-  rect(c, cx + 136, 0, 8, 568, '#5a738a');
-  rect(c, cx - 108, 0, 10, 560, '#e86832aa');
-  rect(c, cx + 98, 0, 10, 560, '#e86832aa');
-
-  // South Iconic Turquoise Cove Bay + South Approach Footbridge
-  c.save();
-  c.beginPath();
-  c.arc(cx, cy, 1210, Math.PI * 0.28, Math.PI * 0.72);
-  c.arc(cx, cy, 1060, Math.PI * 0.72, Math.PI * 0.28, true);
-  c.closePath();
-  c.fillStyle = '#1a5e7d';
-  c.fill();
-  c.strokeStyle = '#53bee3';
-  c.lineWidth = 6;
-  c.stroke();
-  c.restore();
-
-  rect(c, cx - 128, 1996, 256, 564, '#324150');
-  rect(c, cx - 128, 1996, 8, 564, '#5a738a');
-  rect(c, cx + 120, 1996, 8, 564, '#5a738a');
-  rect(c, cx - 96, 2004, 8, 550, '#e8683299');
-  rect(c, cx + 88, 2004, 8, 550, '#e8683299');
-
-  // 6. Hammond Labs Main Interior Floor (Circular Atrium + Twin Side Lab Cleanrooms)
-  c.save();
-  c.beginPath();
-  c.arc(cx, cy, 748, 0, Math.PI * 2);
-  c.rect(1044, 1044, 320, 472);
-  c.rect(2476, 1044, 320, 472);
-  c.fillStyle = '#2c3948';
-  c.fill();
-  c.clip();
-
-  // Crisp futuristic 80x80 lab floor tiles inside interior
-  c.strokeStyle = 'rgba(180, 210, 232, 0.075)';
-  c.lineWidth = 3;
-  for (let x = 960; x <= 2880; x += 80) {
-    c.beginPath(); c.moveTo(x, 520); c.lineTo(x, 2040); c.stroke();
-  }
-  for (let y = 520; y <= 2040; y += 80) {
-    c.beginPath(); c.moveTo(960, y); c.lineTo(2880, y); c.stroke();
+  // 5c. Central Spine Pass-Through Ramp (between the two massive transverse spine blocks!)
+  rect(c, hx(-135), hy(260), hs(270), hs(455), '#254454');
+  for (let sy = hy(220); sy <= hy(-150); sy += 30) {
+    rect(c, hx(-120), sy, hs(240), 4, 'rgba(140, 226, 250, 0.25)');
   }
 
-  // Distinct cool-blue cleanroom floor for West & East Iconic Side Lab Rooms
-  for (const sx of [1048, 2480]) {
-    rect(c, sx, 1048, 312, 464, '#243647');
-    c.strokeStyle = 'rgba(92, 204, 240, 0.16)';
-    c.lineWidth = 4;
-    c.strokeRect(sx + 10, 1058, 292, 444);
-    // Orange lab threshold bars next to the side doors
-    rect(c, sx + 12, 1188, 12, 184, '#e8683288');
-    rect(c, sx + 288, 1188, 12, 184, '#e8683288');
-  }
-
-  // Inner Circular Atrium Deck & Signature Hammond Robotics Orange Guide Ring
-  c.fillStyle = '#334355';
-  c.beginPath();
-  c.arc(cx, cy, 516, 0, Math.PI * 2);
-  c.fill();
-
-  c.strokeStyle = '#e86832';
-  c.lineWidth = 10;
-  c.beginPath();
-  c.arc(cx, cy, 468, 0, Math.PI * 2);
-  c.stroke();
-
-  c.strokeStyle = 'rgba(130, 224, 250, 0.25)';
+  // 5d. South Sunken Main Laboratory Hall (-6328 — deeper cool blue-slate lab floor!)
+  rect(c, hx(-1080), hy(-195), hs(2160), hs(1215), '#23384d');
+  c.strokeStyle = 'rgba(84, 206, 245, 0.22)';
   c.lineWidth = 5;
-  c.setLineDash([28, 20]);
-  c.beginPath();
-  c.arc(cx, cy, 252, 0, Math.PI * 2);
-  c.stroke();
-  c.setLineDash([]);
-
-  // Subtle North Reception & South Corridor floor directional chevrons
-  c.strokeStyle = 'rgba(232, 104, 50, 0.35)';
+  c.strokeRect(hx(-1070), hy(-205), hs(2140), hs(1195));
+  c.strokeStyle = '#e86832aa';
   c.lineWidth = 8;
-  for (const [cyPos, dir] of [[688, 1], [1872, -1]]) {
-    c.beginPath();
-    c.moveTo(cx - 56, cyPos - 18 * dir);
-    c.lineTo(cx, cyPos + 14 * dir);
-    c.lineTo(cx + 56, cyPos - 18 * dir);
-    c.stroke();
+  c.beginPath();
+  c.arc(cx, hy(-820), hs(265), 0, Math.PI * 2);
+  c.stroke();
+
+  // Iconic Red-Orange Door Threshold Guides on West/East Wings & South Portico
+  for (const side of [-1, 1]) {
+    rect(c, hx(side < 0 ? -2245 : 2215), hy(315), 14, hs(190), '#e8683288');
+    rect(c, hx(side < 0 ? -2190 : 2160), hy(-215), 14, hs(190), '#e8683288');
   }
   c.restore();
 
-  // Spawn lane faint tactical chevrons on West & East outer aprons
-  c.strokeStyle = 'rgba(87, 204, 255, 0.22)';
+  // Subtle Blue & Red Spawn Lane Chevrons on outer plazas
+  c.strokeStyle = 'rgba(87, 204, 255, 0.25)';
   c.lineWidth = 8;
-  for (const sy of [760, 1280, 1800]) {
-    c.beginPath();
-    c.moveTo(276, sy - 26); c.lineTo(304, sy); c.lineTo(276, sy + 26);
-    c.stroke();
+  for (const ry of [520, 0, -520]) {
+    const sx = hx(-2740), sy = hy(ry);
+    c.beginPath(); c.moveTo(sx - 18, sy - 24); c.lineTo(sx + 10, sy); c.lineTo(sx - 18, sy + 24); c.stroke();
   }
-  c.strokeStyle = 'rgba(255, 134, 98, 0.22)';
-  for (const sy of [760, 1280, 1800]) {
-    c.beginPath();
-    c.moveTo(w - 276, sy - 26); c.lineTo(w - 304, sy); c.lineTo(w - 276, sy + 26);
-    c.stroke();
+  c.strokeStyle = 'rgba(255, 134, 98, 0.25)';
+  for (const ry of [520, 0, -520]) {
+    const sx = hx(2740), sy = hy(ry);
+    c.beginPath(); c.moveTo(sx + 18, sy - 24); c.lineTo(sx - 10, sy); c.lineTo(sx + 18, sy + 24); c.stroke();
   }
 
-  // 7. Full-Height Architectural Walls (Pass 1: unified shadows & ink silhouettes)
-  for (const { x, y, w: a, h: b } of map.walls) {
-    rect(c, x - 2, y + 8, a + 10, b + 8, '#070f188c');
-    rect(c, x - 3, y - 3, a + 6, b + 6, '#0d1722');
-  }
-
-  // Pass 2: Olympus Pearl-White Composite Walls, Core Column, Pods & Basin Cliffs
-  for (const { x, y, w: a, h: b, kind } of map.walls) {
-    if (kind === 'core') {
-      // Iconic Hammond Central Chimney / Reactor Plinth (strictly inside 320x320 collision box)
-      rect(c, x, y, a, b, '#4c6276');
-      rect(c, x, y, a, b - 10, '#cfdbe6');
-      rect(c, x, y, a, 6, '#f4f8fc');
-      // Corner chamfer dark tech plates
-      for (const [qx, qy] of [[x + 12, y + 12], [x + a - 44, y + 12], [x + 12, y + b - 48], [x + a - 44, y + b - 48]]) {
-        rect(c, qx, qy, 32, 32, '#2d3f50');
-        rect(c, qx + 8, qy + 8, 16, 16, '#e86832');
-      }
-      // Circular central Hammond chimney shroud
-      const mx = x + a / 2;
-      const my = y + b / 2 - 4;
-      c.fillStyle = '#253545';
-      c.beginPath(); c.arc(mx, my, 136, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#e6eff7';
-      c.beginPath(); c.arc(mx, my, 120, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = '#ee6b30';
-      c.lineWidth = 14;
-      c.beginPath(); c.arc(mx, my, 96, 0, Math.PI * 2); c.stroke();
-      c.fillStyle = '#182532';
-      c.beginPath(); c.arc(mx, my, 68, 0, Math.PI * 2); c.fill();
-      // Glowing cyan Hammond reactor vents inside core shaft
-      c.strokeStyle = '#3ed8f7';
-      c.lineWidth = 7;
-      for (let i = 0; i < 4; i++) {
-        const ang = i * (Math.PI / 2) + Math.PI / 4;
-        c.beginPath();
-        c.arc(mx, my, 46, ang - 0.35, ang + 0.35);
-        c.stroke();
-      }
-      c.fillStyle = '#9bf0ff';
-      c.beginPath(); c.arc(mx, my, 16, 0, Math.PI * 2); c.fill();
-      continue;
-    }
-
-    if (kind === 'cliff') {
-      // Layered Olympus sunken-basin retaining monoliths
-      rect(c, x, y, a, b, '#384a59');
-      rect(c, x, y, a, b - 10, '#5a7082');
-      rect(c, x, y, a, 5, '#8ca4b8');
-      rect(c, x + 18, y + 18, Math.max(8, a - 36), Math.max(8, b - 42), '#6c8396');
-      rect(c, x + 18, y + 18, Math.max(8, a - 36), 4, '#a7bfd2');
-      continue;
-    }
-
-    if (kind === 'pod') {
-      // Sleek Olympus white supply/equipment pod with Hammond orange top hatches
-      rect(c, x, y, a, b, '#4b6175');
-      rect(c, x, y, a, b - 9, '#d6e2ec');
-      rect(c, x, y, a, 5, '#f6faff');
-      rect(c, x + 16, y + 18, a - 32, 34, '#e86832');
-      rect(c, x + 16, y + b - 62, a - 32, 34, '#e86832');
-      rect(c, x + 22, y + 66, a - 44, b - 142, '#2a3b4c');
-      for (let gy = y + 74; gy < y + b - 82; gy += 12) {
-        rect(c, x + 28, gy, a - 56, 5, '#59748c');
-      }
-      continue;
-    }
-
-    if (kind === 'shell' || kind === 'labwall') {
-      // Signature Olympus pearl-white composite architecture
-      const isShell = kind === 'shell';
-      rect(c, x, y, a, b, isShell ? '#50677d' : '#465d72');
-      rect(c, x, y, a, b - 8, isShell ? '#dee8f1' : '#c7d7e5');
-      rect(c, x, y, a, 4, '#f7fbff');
-      // Accent spine stripe: Hammond orange on outer shell, cyan tech line on interior lab partitions
-      const accent = isShell ? '#e86832' : '#3cd2f0';
-      if (a >= b) {
-        rect(c, x + 12, y + Math.floor((b - 8) / 2) - 3, Math.max(8, a - 24), 6, accent);
-      } else {
-        rect(c, x + Math.floor(a / 2) - 3, y + 12, 6, Math.max(8, b - 28), accent);
-      }
-      continue;
-    }
-
-    // Outer ring retaining walls & South kiosk
-    rect(c, x, y, a, b, '#465b6e');
-    rect(c, x, y, a, b - 8, kind === 'kiosk' ? '#cddae6' : '#a8bacb');
-    rect(c, x, y, a, 4, '#dce8f2');
-    if (a >= b && a >= 100) {
-      rect(c, x + 16, y + 14, a - 32, Math.max(6, b - 34), '#7b92a6');
-      rect(c, x + 16, y + 14, 18, Math.max(6, b - 34), '#e86832');
-      rect(c, x + a - 34, y + 14, 18, Math.max(6, b - 34), '#e86832');
-    } else if (b > a && b >= 100) {
-      rect(c, x + 14, y + 16, Math.max(6, a - 28), b - 36, '#7b92a6');
-    }
-  }
-
-  // 8. Low Tactical Covers (Olympus glass rails, lab consoles & manicured planters)
-  for (const { x, y, w: a, h: b, kind } of map.covers) {
-    const length = Math.max(a, b);
-    const depth = Math.min(a, b);
+  // Helper to run callback in an obstacle's local frame (handles rotated OBB & AABB uniformly)
+  const inLocalRect = (r, fn) => {
     c.save();
-    c.translate(x + a / 2, y + b / 2);
-    if (b > a) c.rotate(-Math.PI / 2);
-    c.translate(-length / 2, -depth / 2);
-
-    if (kind === 'rail') {
-      // Sleek Olympus translucent cyan-white glass railing (bullets pass through)
-      for (const v of [4, depth - 10]) {
-        rect(c, 0, v - 2, length, 10, '#101d28');
-        rect(c, 0, v, length, 6, '#e2eef7');
-      }
-      rect(c, 12, 10, length - 24, depth - 20, 'rgba(92, 224, 250, 0.24)');
-      for (const px of [0, length - 14]) {
-        rect(c, px - 2, -2, 18, depth + 4, '#101d28');
-        rect(c, px, 0, 14, depth, '#eff6fc');
-        rect(c, px, depth - 8, 14, 8, '#7a90a4');
-      }
-    } else if (kind === 'planter') {
-      // Outer ring architectural planter (warm amber-gold rim signals crouch cover + Olympus greenery)
-      rect(c, -3, -3, length + 6, depth + 6, '#0f1924');
-      rect(c, 0, 0, length, depth, '#b67d2e');
-      rect(c, 0, 0, length, depth - 5, '#efb852');
-      rect(c, 10, 7, length - 20, depth - 18, '#285746');
-      for (let gx = 16; gx < length - 26; gx += 28) {
-        rect(c, gx, 10, 18, Math.max(6, depth - 24), '#3d7d64');
-      }
-    } else {
-      // Interior Hammond lab console / reception desk (warm amber crouch-cover edge + cyan holo screens)
-      rect(c, -3, -3, length + 6, depth + 6, '#0f1924');
-      rect(c, 0, 0, length, depth, '#b87f31');
-      rect(c, 0, 0, length, depth - 5, '#f0ba55');
-      rect(c, 8, 7, length - 16, depth - 18, '#243546');
-      for (let sx = 18; sx < length - 38; sx += 48) {
-        rect(c, sx, 11, 28, Math.max(6, depth - 26), '#48daf7');
-      }
-    }
+    c.translate(r.x + r.w * 0.5, r.y + r.h * 0.5);
+    if (r.angle) c.rotate(r.angle);
+    c.translate(-r.w * 0.5, -r.h * 0.5);
+    fn(r.w, r.h);
     c.restore();
+  };
+
+  // 6. FULL-HEIGHT WALLS & CIRCULAR STRUCTURES (Pass 1: unified cast shadows & ink outlines)
+  for (const wl of map.walls) {
+    if (wl.shape === 'circle') {
+      c.fillStyle = '#070f188c';
+      c.beginPath(); c.arc(wl.cx + 5, wl.cy + 10, wl.r + 4, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#0c1622';
+      c.beginPath(); c.arc(wl.cx, wl.cy, wl.r + 3, 0, Math.PI * 2); c.fill();
+      continue;
+    }
+    inLocalRect(wl, (a, b) => {
+      rect(c, -2, 6, a + 8, b + 6, '#070f1888');
+      rect(c, -3, -3, a + 6, b + 6, '#0c1622');
+    });
+  }
+
+  // Pass 2: Authentic Olympus Hammond Robotics Ceramic-White, Orange & Cherry-Blossom Craft
+  for (const wl of map.walls) {
+    if (wl.shape === 'circle') {
+      const { cx: ox, cy: oy, r, kind } = wl;
+      if (kind === 'rotundaCore' || kind === 'labCore') {
+        // Iconic Circular Hammond Reactor / Chimney Pedestal Column
+        c.fillStyle = '#4a6074';
+        c.beginPath(); c.arc(ox, oy, r, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#e5eef6';
+        c.beginPath(); c.arc(ox, oy - 3, r * 0.92, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = '#ee6830';
+        c.lineWidth = Math.max(8, r * 0.14);
+        c.beginPath(); c.arc(ox, oy - 3, r * 0.72, 0, Math.PI * 2); c.stroke();
+        c.fillStyle = '#182635';
+        c.beginPath(); c.arc(ox, oy - 3, r * 0.48, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = '#40dbf8';
+        c.lineWidth = 5;
+        c.beginPath(); c.arc(ox, oy - 3, r * 0.30, 0, Math.PI * 2); c.stroke();
+        c.fillStyle = '#a8f3ff';
+        c.beginPath(); c.arc(ox, oy - 3, r * 0.13, 0, Math.PI * 2); c.fill();
+      } else if (kind === 'planterTree') {
+        // Iconic Olympus Circular Concrete Planter with Pink Cherry Blossom Tree!
+        c.fillStyle = '#b4c6d6';
+        c.beginPath(); c.arc(ox, oy, r, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#eef5fb';
+        c.beginPath(); c.arc(ox, oy - 2, r * 0.94, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#25503f';
+        c.beginPath(); c.arc(ox, oy, r * 0.78, 0, Math.PI * 2); c.fill();
+        // Sculpted pink sakura blossom crown tufts
+        const tufts = [[-0.28, -0.22, 0.40], [0.30, -0.18, 0.38], [0.02, 0.28, 0.42], [-0.26, 0.22, 0.34], [0.24, 0.20, 0.33], [0, -0.02, 0.38]];
+        for (const [tx, ty, tr] of tufts) {
+          c.fillStyle = '#d96b96';
+          c.beginPath(); c.arc(ox + tx * r, oy + ty * r + 3, tr * r, 0, Math.PI * 2); c.fill();
+          c.fillStyle = '#f59ec0';
+          c.beginPath(); c.arc(ox + tx * r, oy + ty * r - 2, tr * r * 0.82, 0, Math.PI * 2); c.fill();
+        }
+        c.fillStyle = '#ffd0e3';
+        c.beginPath(); c.arc(ox - r * 0.1, oy - r * 0.12, r * 0.20, 0, Math.PI * 2); c.fill();
+      } else if (kind === 'mullion') {
+        // Glass Curtain Wall Steel Mullion Pier
+        c.fillStyle = '#536b80';
+        c.beginPath(); c.arc(ox, oy, r, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#e7f0f8';
+        c.beginPath(); c.arc(ox, oy - 2, r * 0.82, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#e86832';
+        c.beginPath(); c.arc(ox, oy - 2, r * 0.34, 0, Math.PI * 2); c.fill();
+      } else {
+        // Interior Rotunda Structural White Column
+        c.fillStyle = '#4e657a';
+        c.beginPath(); c.arc(ox, oy, r, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#e3edf6';
+        c.beginPath(); c.arc(ox, oy - 3, r * 0.88, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = '#3ed4f2';
+        c.lineWidth = 4;
+        c.beginPath(); c.arc(ox, oy - 3, r * 0.52, 0, Math.PI * 2); c.stroke();
+      }
+      continue;
+    }
+
+    inLocalRect(wl, (a, b) => {
+      if (wl.kind === 'spine') {
+        // Massive Central Transverse Lab Spine (housing roof chimney structural base!)
+        rect(c, 0, 0, a, b, '#3b4e61');
+        rect(c, 0, 0, a, b - 10, '#c9d7e4');
+        rect(c, 0, 0, a, 6, '#f4f9fd');
+        // Dark industrial machinery roof bays & Hammond orange structural accent ribs
+        rect(c, 24, 24, a - 48, b - 58, '#283848');
+        rect(c, 34, 34, a - 68, b - 78, '#34475a');
+        rect(c, 24, 24, a - 48, 12, '#e86832');
+        rect(c, 24, b - 46, a - 48, 12, '#e86832');
+        for (let vx = 68; vx < a - 80; vx += 76) {
+          rect(c, vx, 56, 36, b - 122, '#223140');
+          rect(c, vx + 6, 64, 24, b - 138, '#4d657c');
+        }
+      } else if (wl.kind === 'cliff') {
+        // Angled Olympus sunken basin rim terrace
+        rect(c, 0, 0, a, b, '#374957');
+        rect(c, 0, 0, a, b - 10, '#5a7183');
+        rect(c, 0, 0, a, 6, '#8da6b9');
+        rect(c, 18, 18, Math.max(8, a - 36), Math.max(8, b - 44), '#6c8496');
+      } else if (wl.kind === 'monolith') {
+        // Iconic White Hammond Logo Exterior Wing Monolith Pier
+        rect(c, 0, 0, a, b, '#4b6176');
+        rect(c, 0, 0, a, b - 8, '#e8f1f8');
+        rect(c, 0, 0, a, 5, '#ffffff');
+        rect(c, 14, Math.floor((b - 8) / 2) - 5, Math.max(8, a - 28), 10, '#e86832');
+      } else if (wl.kind === 'shell' || wl.kind === 'labwall') {
+        const isShell = wl.kind === 'shell';
+        rect(c, 0, 0, a, b, isShell ? '#4f667c' : '#455c70');
+        rect(c, 0, 0, a, b - 7, isShell ? '#e0eaf3' : '#cad9e6');
+        rect(c, 0, 0, a, 4, '#f8fbff');
+        const accent = isShell ? '#e86832' : '#3dd4f2';
+        if (a >= b) {
+          rect(c, 8, Math.floor((b - 7) / 2) - 3, Math.max(6, a - 16), 5, accent);
+        } else {
+          rect(c, Math.floor(a / 2) - 3, 8, 5, Math.max(6, b - 20), accent);
+        }
+      } else {
+        // Outer curved water retaining walls
+        rect(c, 0, 0, a, b, '#42576a');
+        rect(c, 0, 0, a, b - 7, '#a8bacb');
+        rect(c, 0, 0, a, 4, '#dce8f2');
+        rect(c, 10, Math.floor((b - 7) / 2) - 2, Math.max(6, a - 20), 4, '#4ebde2');
+      }
+    });
+  }
+
+  // 7. LOW TACTICAL COVERS (L-consoles, wing desks, supply bins, planters & glass rails)
+  for (const cv of map.covers) {
+    inLocalRect(cv, (a, b) => {
+      const length = Math.max(a, b);
+      const depth = Math.min(a, b);
+      c.save();
+      c.translate(a * 0.5, b * 0.5);
+      if (b > a) c.rotate(-Math.PI / 2);
+      c.translate(-length * 0.5, -depth * 0.5);
+
+      if (cv.kind === 'rail') {
+        for (const v of [3, depth - 9]) {
+          rect(c, 0, v - 2, length, 9, '#101d28');
+          rect(c, 0, v, length, 5, '#e3eff8');
+        }
+        rect(c, 10, 8, length - 20, depth - 16, 'rgba(92, 224, 250, 0.25)');
+        for (const px of [0, length - 12]) {
+          rect(c, px - 2, -2, 16, depth + 4, '#101d28');
+          rect(c, px, 0, 12, depth, '#f1f7fd');
+        }
+      } else if (cv.kind === 'bin') {
+        // Iconic Apex Red/Blue Supply Bin Pods along the curved outer glass facade
+        rect(c, -3, -3, length + 6, depth + 6, '#0f1924');
+        rect(c, 0, 0, length, depth, '#9c372a');
+        rect(c, 0, 0, length, depth - 5, '#e45c44');
+        rect(c, 10, 6, length - 20, Math.max(6, depth - 17), '#f5c768');
+      } else if (cv.kind === 'planter') {
+        rect(c, -3, -3, length + 6, depth + 6, '#0f1924');
+        rect(c, 0, 0, length, depth, '#b67d2e');
+        rect(c, 0, 0, length, depth - 5, '#efb852');
+        rect(c, 8, 6, length - 16, Math.max(6, depth - 16), '#295947');
+      } else {
+        // Hammond Lab Research Consoles (amber crouch-cover rim + cyan screens)
+        rect(c, -3, -3, length + 6, depth + 6, '#0f1924');
+        rect(c, 0, 0, length, depth, '#b87f31');
+        rect(c, 0, 0, length, depth - 5, '#f0ba55');
+        rect(c, 8, 6, length - 16, Math.max(6, depth - 16), '#223344');
+        for (let sx = 16; sx < length - 34; sx += 44) {
+          rect(c, sx, 10, 26, Math.max(5, depth - 24), '#48daf7');
+        }
+      }
+      c.restore();
+    });
   }
 
   c.restore();
@@ -1728,6 +1777,7 @@ export function createRenderer(canvas) {
       const glass = b.kind === 'glass';
       ctx.save();
       ctx.translate(b.x + b.w / 2, b.y + b.h / 2);
+      if (b.angle) ctx.rotate(b.angle);
       if (b.h > b.w) ctx.rotate(Math.PI / 2);
       ctx.translate(-len / 2, -t / 2);
       if (b.hp <= 0) {

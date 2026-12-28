@@ -262,21 +262,22 @@ body:has(#modeArena[aria-pressed="true"]) { grid-template-rows: auto minmax(0, 1
 }
 .stage-actions .mini-btn { height: 34px; font-size: var(--label); padding: 0 8px; }
 @media (1080px <= width < 1440px) {
-  #matchCenter { column-gap: 5px; }
-  .match-rank-btn { width: 44px; height: 44px; }
-  .match-rank-btn img { width: 38px; height: 38px; }
+  #matchCenter { column-gap: 4px; grid-template-columns: minmax(max-content, 1fr) auto auto 124px auto auto minmax(max-content, 1fr); }
+  .match-rank-btn { width: 42px; height: 42px; }
+  .match-rank-btn img { width: 36px; height: 36px; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) { column-gap: 5px; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) .brand-wrap { gap: 4px; margin-right: 0; }
   .topbar-inner:has(#arenaTransport:not([hidden])) :is(.brand-title, .vol-pct, .stage-actions span), #btnPlayKey { display: none; }
-  .topbar-inner:has(#arenaTransport:not([hidden])) .seg button { padding-inline: 6px; }
-  .topbar-inner:has(#arenaTransport:not([hidden])) .vol-slider { width: 62px; }
-  #arenaTransport > button { padding-inline: 8px; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) .seg button { padding-inline: 5px; font-size: 13.5px; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) .vol-slider { width: 48px; }
+  #arenaTransport > button { padding-inline: 6px; font-size: 13.5px; }
 }
 @media (1080px <= width < 1200px) {
-  .topbar-inner:has(#arenaTransport:not([hidden])) { column-gap: 4px; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) { column-gap: 3px; }
   .match-rank-btn { width: 38px; height: 38px; }
   .match-rank-btn img { width: 32px; height: 32px; }
-  .topbar-inner:has(#arenaTransport:not([hidden])) .brand-wrap { gap: 4px; margin-right: 0; }
-  .topbar-inner:has(#arenaTransport:not([hidden])) .seg button { padding-inline: 4px; font-size: 14px; }
-  #arenaTransport > button { padding-inline: 6px; font-size: 14px; }
+  .topbar-inner:has(#arenaTransport:not([hidden])) .seg button { padding-inline: 4px; font-size: 13px; }
+  #arenaTransport > button { padding-inline: 5px; font-size: 13px; }
 }
 @media (width < 1080px) {
   .topbar-inner:has(#arenaTransport:not([hidden])) { flex-wrap: wrap; }
