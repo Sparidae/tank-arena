@@ -259,23 +259,26 @@ function selectContact(o, m, allies, gun, tac) {
       const frontBonus = LEVEL === 6 && e.index === tac.frontIdx && lines >= 2 ? 75 : 0
       const lineWeight = LEVEL === 6 ? 270 : LEVEL === 5 ? 245 : 235
       score = sum / (allies.length + 1) - lines * lineWeight - rescue - crossBonus - frontBonus -
-        (snared ? 150 : 0) - (enemyCracked ? 140 : 0)
+        (snared ? (LEVEL === 6 ? 200 : 150) : 0) - (enemyCracked ? (LEVEL === 6 ? 210 : 140) : 0)
       if (LEVEL === 4 && lines >= 2) score -= 75
       if (LEVEL === 5 && lines >= 2) score -= 110
-      if (LEVEL === 6) score -= (lines >= 2 ? 170 : 0) + (lines >= 3 ? 110 : 0)
+      if (LEVEL === 6) score -= (lines >= 2 ? 185 : 0) + (lines >= 3 ? 120 : 0)
       if (!open || d > reach[gun]) score += LEVEL === 4 ? 320 : 545
       else if (LEVEL === 6 && (e.vx || e.vy)) {
         // 3 步观测延迟后敌人若已拐入墙后，降低优先级以顺滑切换至仍暴露的目标。
         const nowP = predictPos(o, e, e.vx, e.vy, 0.1)
         if (!shotClear(o, s, { ...e, x: nowP.x, y: nowP.y })) score += 180
       }
-      if (e.state === 'heal') score -= LEVEL === 6 ? 135 : 95
+      if (e.state === 'heal') score -= LEVEL === 6 ? 195 : 95
       if (e.gunShieldActive && e.facingSelf && LEVEL >= 5) score += 45
-      if (LEVEL === 6 && open && d < reach[gun] && tac.hittingMe?.has(e.index)) score -= 55
+      if (LEVEL === 6 && open && d < reach[gun] && tac.hittingMe?.has(e.index)) score -= 60
       if (LEVEL === 5 && gun === 'peacekeeper' && open) {
         // 大师优先打近身目标，避免为追随队友的远处枪线而错过齐射。
         if (d < 145) score -= 320
         score += d * 1.25
+      } else if (LEVEL === 6 && gun === 'peacekeeper' && open) {
+        if (d < 165) score -= 260
+        score += d * 0.95
       } else if (LEVEL === 6 && open && d < 135) score -= 95
     }
     if (m.mark === e.index) score -= LEVEL === 6 ? 115 : LEVEL === 5 ? 100 : 35
@@ -397,22 +400,25 @@ function squadSupport(o, target, allies, tac) {
   return {incoming, helpers, partner}
 }
 
-// 在附近实体墙体上寻找精确的「藏身点 H ↔ 探头点 P」（小掩体两侧皆可时支持左右换边骗枪）。
+// 在附近实体墙体与圆形柱体上寻找精确的「藏身点 H ↔ 探头点 P」（支持大墙近端四角、圆形大柱切线与双侧换边骗枪）。
 function findPeekAnchor(o, m, target, allies, gun, desired, maxDist) {
   const s = o.self, r = o.ring
   const cached = m.anchor
-  if (cached && cached.until > o.tick && cached.tid === target.index &&
-      gap(cached.tpos, target) < 85 && gap(s, cached.O) < maxDist + 55) {
+  if (cached && cached.until > o.tick && cached.tid === target.index && gap(cached.tpos, target) < 85) {
     const side = cached.sides[m.peekSide ? Math.min(1, cached.sides.length - 1) : 0]
-    if (gap(side.P, r) < r.radius - 26 && gap(side.H, r) < r.radius - 26 &&
+    const refDist = LEVEL === 6 ? Math.min(gap(s, side.H), gap(s, side.P)) : gap(s, cached.O)
+    if (refDist < maxDist + 65 && gap(side.P, r) < r.radius - 26 && gap(side.H, r) < r.radius - 26 &&
         shotClear(o, side.P, target) && !shotClear(o, target, side.H)) return cached
   }
 
   let best = null, bestScore = Infinity
   const pad = 26
-  const minRange = gun === 'peacekeeper' ? 92 : 140
+  const minRange = gun === 'peacekeeper' ? 88 : gun === 'r99' ? 100 : 130
+  const edgeOff = LEVEL === 6 ? 16 : 20
+  const hideOff = LEVEL === 6 ? 18 : 24
 
   function buildEdge(O, E) {
+    if (gap(O, r) >= r.radius - 24 || shotClear(o, target, O)) return null
     if (!shotClear(o, E, target)) return null
     let lo = 0, hi = 1
     for (let k = 0; k < 5; k++) {
@@ -422,11 +428,11 @@ function findPeekAnchor(o, m, target, allies, gun, desired, maxDist) {
       else lo = mid
     }
     const len = gap(O, E)
-    if (len < 20) return null
+    if (len < 18) return null
     const ux = (E.x - O.x) / len, uy = (E.y - O.y) / len
     const gx = O.x + (E.x - O.x) * hi, gy = O.y + (E.y - O.y) * hi
-    const P = { x: gx + ux * 20, y: gy + uy * 20 }
-    const tH = Math.max(0, lo - 24 / len)
+    const P = { x: gx + ux * edgeOff, y: gy + uy * edgeOff }
+    const tH = Math.max(0, lo - hideOff / len)
     const H = { x: O.x + (E.x - O.x) * tH, y: O.y + (E.y - O.y) * tH }
     const dP = gap(P, target)
     const reachDist = Math.min(gap(s, H), gap(s, P))
@@ -435,7 +441,8 @@ function findPeekAnchor(o, m, target, allies, gun, desired, maxDist) {
     if (gap(P, r) >= r.radius - 28 || gap(H, r) >= r.radius - 28) return null
     if (!shotClear(o, P, target) || shotClear(o, target, H)) return null
     if (!pathClear(o, H, P)) return null
-    if (!pathClear(o, s, H) && !pathClear(o, s, P)) return null
+    const direct = pathClear(o, s, H) || pathClear(o, s, P)
+    if (!direct && (LEVEL < 6 || reachDist > maxDist * 0.80)) return null
 
     let extraLos = 0
     if (LEVEL >= 5) {
@@ -444,13 +451,23 @@ function findPeekAnchor(o, m, target, allies, gun, desired, maxDist) {
             gap(e2, P) < reach[e2.activeWeapon] + 30 && shotClear(o, e2, P)) extraLos++
       }
     }
-    let sc = reachDist + Math.abs(dP - desired) * 0.35 + extraLos * (LEVEL === 6 ? 95 : 65)
+    let sc = reachDist * (LEVEL === 6 ? 0.82 : 1) + Math.abs(dP - desired) * (LEVEL === 6 ? 0.38 : 0.35) +
+      extraLos * (LEVEL === 6 ? 150 : 65) + (direct ? 0 : 52)
+    if (LEVEL === 6 && extraLos === 0 && o.enemies.length >= 2) sc -= 95
     if (LEVEL >= 5) {
       const rayP = bearing(target, P)
+      let crossHit = false
       for (const a of allies) {
-        if (a.phased || a.heal || gap(a, target) > reach[a.activeWeapon] + 80) continue
-        const sep = Math.abs(wrap(rayP - bearing(target, a)))
-        if (sep >= 0.55 && sep <= 1.75) { sc -= 55; break }
+        if (a.phased || a.heal) continue
+        if (LEVEL === 6) {
+          const dAlly = gap(P, a)
+          if (dAlly < 95) sc += 95
+          else if (dAlly < 155) sc += 38
+        }
+        if (!crossHit && gap(a, target) <= reach[a.activeWeapon] + 80) {
+          const sep = Math.abs(wrap(rayP - bearing(target, a)))
+          if (sep >= 0.55 && sep <= 1.95) { sc -= LEVEL === 6 ? 82 : 55; crossHit = true }
+        }
       }
     }
     return { H, P, sc, extraLos }
@@ -462,6 +479,70 @@ function findPeekAnchor(o, m, target, allies, gun, desired, maxDist) {
     const cy = w.shape === 'circle' ? w.cy : w.y + w.h * 0.5
     const extent = w.shape === 'circle' ? w.r * 2 : Math.max(w.w, w.h)
     if (gap({ x: cx, y: cy }, target) > reach[gun] + extent) continue
+
+    if (LEVEL === 6) {
+      // 猎杀专用精确掩体几何：圆形柱体用解析切线角，矩形/旋转墙扫全部四个近端墙角及其相邻立面（完美覆盖哈蒙德中轴墙、门墩与圆柱）。
+      let candSides = [], Oback = null, swapSpan = 275
+      if (w.shape === 'circle') {
+        const dT = gap({ x: cx, y: cy }, target)
+        if (dT <= w.r + 24) continue
+        const Rw = w.r + pad + 2
+        const toT = Math.atan2(target.y - cy, target.x - cx)
+        const thetaGraze = Math.acos(clamp(w.r / dT, 0, 0.99)) + Math.acos(clamp(w.r / Rw, 0, 0.99))
+        const dTh = clamp(24 / Rw, 0.17, 0.36)
+        Oback = { x: cx - Math.cos(toT) * Rw, y: cy - Math.sin(toT) * Rw }
+        swapSpan = Math.max(290, Rw * 3.1)
+        for (const sg of [1, -1]) {
+          const aH = toT + sg * Math.min(Math.PI - 0.06, thetaGraze + dTh)
+          const aP = toT + sg * Math.max(0.08, thetaGraze - dTh)
+          const Os = { x: cx + Math.cos(aH) * Rw, y: cy + Math.sin(aH) * Rw }
+          const Es = { x: cx + Math.cos(aP) * Rw, y: cy + Math.sin(aP) * Rw }
+          const ed = buildEdge(Os, Es)
+          if (ed) candSides.push(ed)
+        }
+      } else {
+        const hw = w.w * 0.5, hh = w.h * 0.5
+        const cos = w.angle ? Math.cos(w.angle) : 1
+        const sin = w.angle ? Math.sin(w.angle) : 0
+        const toW = (lx, ly) => ({ x: cx + lx * cos - ly * sin, y: cy + lx * sin + ly * cos })
+        const px = hw + pad, py = hh + pad
+        const inXSpan = Math.min(w.w + pad * 0.8, 115)
+        const inYSpan = Math.min(w.h + pad * 0.8, 115)
+        for (const sx of [-1, 1]) {
+          for (const sy of [-1, 1]) {
+            const C = toW(sx * px, sy * py)
+            if (gap(s, C) > maxDist + 75) continue
+            const Hx = toW(sx * (px - inXSpan), sy * py)
+            const Ex = toW(sx * (px + 44), sy * py)
+            const edX = buildEdge(Hx, Ex)
+            if (edX) candSides.push(edX)
+            const Hy = toW(sx * px, sy * (py - inYSpan))
+            const Ey = toW(sx * px, sy * (py + 44))
+            const edY = buildEdge(Hy, Ey)
+            if (edY) candSides.push(edY)
+          }
+        }
+      }
+      if (!candSides.length) continue
+      candSides.sort((a, b) => a.sc - b.sc)
+      const s0 = candSides[0]
+      let s1 = null
+      for (let i = 1; i < candSides.length; i++) {
+        if (gap(s0.H, candSides[i].H) >= 48) { s1 = candSides[i]; break }
+      }
+      const O = Oback || { x: (s0.H.x + (s1 ? s1.H.x : s0.H.x)) * 0.5, y: (s0.H.y + (s1 ? s1.H.y : s0.H.y)) * 0.5 }
+      const twoSided = !!(s1 && gap(s0.H, O) + gap(O, s1.H) <= swapSpan &&
+        gap(O, r) < r.radius - 24 && !shotClear(o, target, O) &&
+        pathClear(o, s0.H, O) && pathClear(o, O, s1.H))
+      const sides = twoSided ? [s0, s1] : [s0]
+      const sc = s0.sc - (twoSided ? 48 : 0)
+      if (sc < bestScore) {
+        bestScore = sc
+        best = { O, sides, twoSided, tid: target.index, tpos: { x: target.x, y: target.y }, until: o.tick + 16 }
+      }
+      continue
+    }
+
     let O, E1, E2
     if (w.shape === 'circle') {
       const R = w.r + pad
@@ -519,7 +600,7 @@ function findPeekAnchor(o, m, target, allies, gun, desired, maxDist) {
       pathClear(o, e1.H, O) && pathClear(o, O, e2.H))
     const sides = twoSided ? (e1.sc <= e2.sc ? [e1, e2] : [e2, e1])
       : [e1 && e2 ? (e1.sc <= e2.sc ? e1 : e2) : (e1 || e2)]
-    const sc = sides[0].sc - (twoSided && LEVEL === 6 ? 38 : 0)
+    const sc = sides[0].sc
     if (sc < bestScore) {
       bestScore = sc
       best = { O, sides, twoSided, tid: target.index, tpos: { x: target.x, y: target.y }, until: o.tick + 18 }
@@ -527,6 +608,37 @@ function findPeekAnchor(o, m, target, allies, gun, desired, maxDist) {
   }
   m.anchor = best
   if (!best) m.peekSide = 0
+  return best
+}
+
+// 猎杀：中短枪在开阔大厅向射程外敌人推进时，逐掩体（柱体/墙角）跳跃推进而非空地直冲吃狙。
+function findForwardCover(o, target, maxDist) {
+  const s = o.self, r = o.ring, curD = gap(s, target)
+  let best = null, bestSc = Infinity
+  for (const w of o.map.walls) {
+    if (navRectDist2(s, w) > maxDist * maxDist) continue
+    const cx = w.shape === 'circle' ? w.cx : w.x + w.w * 0.5
+    const cy = w.shape === 'circle' ? w.cy : w.y + w.h * 0.5
+    const pts = []
+    if (w.shape === 'circle') {
+      const Rw = w.r + 30
+      const back = Math.atan2(cy - target.y, cx - target.x)
+      pts.push({ x: cx + Math.cos(back) * Rw, y: cy + Math.sin(back) * Rw })
+    } else {
+      const hw = w.w * 0.5 + 28, hh = w.h * 0.5 + 28
+      const cos = w.angle ? Math.cos(w.angle) : 1, sin = w.angle ? Math.sin(w.angle) : 0
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+        pts.push({ x: cx + sx * hw * cos - sy * hh * sin, y: cy + sx * hw * sin + sy * hh * cos })
+      }
+    }
+    for (const p of pts) {
+      const ds = gap(s, p), dt = gap(p, target)
+      if (ds < 45 || ds > maxDist || dt > curD - 55 || gap(p, r) >= r.radius - 28) continue
+      if (shotClear(o, target, p) || !pathClear(o, s, p)) continue
+      const sc = dt + ds * 0.45 + countExposure(o, p) * 140
+      if (sc < bestSc) { bestSc = sc; best = p }
+    }
+  }
   return best
 }
 
@@ -540,6 +652,19 @@ function findRetreatAngle(o, m, target, allies, tac) {
   if (!m.cover || o.tick >= m.cover.until) {
     let cost = Infinity
     m.cover = { until: o.tick + 10 }
+    // 猎杀：优先复用手头精确墙角/柱体藏身点 H，瞬间断视线，避免换弹/破甲时在空地吃满伤。
+    if (LEVEL === 6 && m.anchor && m.anchor.until > o.tick && m.anchor.tid === target.index) {
+      const side = m.anchor.sides[m.peekSide ? Math.min(1, m.anchor.sides.length - 1) : 0]
+      const dh = gap(s, side.H)
+      if (dh <= 155 && gap(side.H, r) < r.radius - 24 && pathClear(o, s, side.H) && !shotClear(o, target, side.H)) {
+        let extra = 0
+        for (const e of o.enemies) {
+          if (e.index !== target.index && !e.phased && gap(e, side.H) < reach[e.activeWeapon] && shotClear(o, e, side.H)) extra += 140
+        }
+        cost = dh * 0.85 + extra + gap(side.H, r) * 0.15
+        m.cover = { x: side.H.x, y: side.H.y, until: o.tick + 10 }
+      }
+    }
     for (const angle of [dir + 2.2, dir - 2.2, dir + 1.5, dir - 1.5, dir + 2.9, dir - 2.9, dir + Math.PI]) {
       for (const length of [78, 148]) {
         const p = { x: s.x + Math.cos(angle) * length, y: s.y + Math.sin(angle) * length }
@@ -621,10 +746,15 @@ function combatAngle(o, m, target, allies, slot, gun, clear, tac) {
   const s = o.self, r = o.ring, d = gap(s, target)
   const dir = bearing(s, target)
   const wide = LEVEL >= 5
-  const exposed = s.heal || s.ampChannel || s.phased || (s.reloadTicks > 6 && d < 430)
+  const reloadExposed = LEVEL === 6
+    ? (s.reloadTicks > 4 && (d < 780 || tac.underFire || tac.losToMe > 0))
+    : (s.reloadTicks > 6 && d < 430)
+  const smokeScanned = LEVEL === 6 && s.scanRevealTicks > 0 && !clear &&
+    o.fields.some(f => f.kind === 'smoke' && gap(s, f) < f.radius + 460)
+  const exposed = s.heal || s.ampChannel || s.phased || reloadExposed || smokeScanned
   const weak = s.hp + s.shield < 58
   const close = wide && gun === 'peacekeeper'
-  const pincer = LEVEL === 5 && close
+  const pincer = LEVEL >= 5 && close
   const cycling = close && s.fireCd > 17 && d < 270 && clear && !exposed
 
   // 猎杀：三连发剩余弹丸会在 2–4 步内自动出膛，非濒危时不在此刻主动缩回墙后导致后两发打墙。
@@ -642,36 +772,53 @@ function combatAngle(o, m, target, allies, slot, gun, clear, tac) {
     }
   }
 
-  // 钻石及以上：分层掩体 Peek（钻石仅慢枪长冷却基础藏身；大师单角晃身位；猎杀支持小掩体双侧左右换边骗枪与反探头惩罚）。
+  // 钻石及以上：分层掩体 Peek；猎杀升级为全程「40/60 掩体卡角 + 边角不规则晃身 + 圆柱双侧换边 + 换弹/慢枪秒缩」。
   const slowGun = gun === 'sentinel' || gun === 'peacekeeper'
-  const slowCdGate = gun === 'peacekeeper' ? (LEVEL === 6 ? 13 : LEVEL === 5 ? 16 : 20)
-    : (LEVEL === 6 ? 9 : LEVEL === 5 ? 15 : 22)
-  const reloadGate = LEVEL === 6 ? 5 : 6
-  const needSlowHide = slowGun && s.fireCd > slowCdGate
+  const burstGun = gun === 'hemlok'
+  const slowCdGate = gun === 'peacekeeper' ? (LEVEL === 6 ? 12 : LEVEL === 5 ? 16 : 20)
+    : (LEVEL === 6 ? 8 : LEVEL === 5 ? 15 : 22)
+  const reloadGate = LEVEL === 6 ? 3 : 6
+  const rushSolo = LEVEL === 6 && o.enemies.length === 1 && allies.length >= 1 && !tac.cracked
+  const pkFinish = LEVEL === 6 && gun === 'peacekeeper' && d < 150 && (rushSolo || target.state === 'heal')
+  const needSlowHide = slowGun && s.fireCd > slowCdGate && !pkFinish
   const enemySlow = target.activeWeapon === 'sentinel' || target.activeWeapon === 'peacekeeper'
   const manAdvantage = LEVEL >= 4 && allies.length + 1 > o.enemies.length && !tac.cracked && tac.incoming <= 1
   const devoSpun = LEVEL >= 4 && gun === 'devotion' && s.spin > 0.25 && !tac.cracked && tac.incoming <= 1
   const hasActiveAnchor = !!(m.anchor && m.anchor.until > o.tick && m.anchor.tid === target.index)
   const slowContinue = slowGun && (needSlowHide || (hasActiveAnchor && (m.peekMode === 'hide' || m.peekMode === 'out')))
-  // 多敌集火时自动武器借助贴身掩体晃身位骗枪；单挑慢枪手直接压进打满输出，不白给对面喘息节奏。
+  // 多敌集火时自动武器借助贴身掩体晃身位骗枪；猎杀全武器全程依托附近墙角/柱体打 40/60 边角（和平就绪冲脸时除外）。
   const wantCycleAuto = LEVEL >= 5 && !slowGun && !devoSpun && !manAdvantage && d > 175 && tac.incoming >= 2
-  const wantPeek = LEVEL >= 4 && !exposed && d > (gun === 'peacekeeper' ? 102 : 155) &&
-    (slowContinue || (LEVEL >= 5 && s.reloadTicks > reloadGate) || wantCycleAuto)
+  const pkReadyRush = LEVEL === 6 && gun === 'peacekeeper' && s.fireCd <= 10 && !s.reloadTicks && !tac.cracked
+  const eliteCoverPlay = LEVEL === 6 && !exposed && !pkReadyRush &&
+    d > (gun === 'peacekeeper' ? 98 : gun === 'r99' ? 110 : 130) && d <= reach[gun] * 0.96
+  const wantPeek = LEVEL >= 4 && !exposed && d > (gun === 'peacekeeper' ? 95 : 110) &&
+    (eliteCoverPlay || slowContinue || (LEVEL >= 5 && s.reloadTicks > reloadGate) || wantCycleAuto)
 
   if (wantPeek) {
-    const searchDist = (slowGun || s.reloadTicks > reloadGate) ? (LEVEL === 6 ? 155 : LEVEL === 5 ? 115 : 90)
-      : (LEVEL === 6 ? 105 : 80)
-    const anchor = findPeekAnchor(o, m, target, allies, gun, spacing[gun], searchDist)
+    let desiredCover = spacing[gun]
+    if (LEVEL === 6) {
+      if (rushSolo) desiredCover *= target.activeWeapon === 'sentinel' && gun !== 'sentinel' ? 0.56 : 0.68
+      else if (target.activeWeapon === 'sentinel' && gun !== 'sentinel') desiredCover *= 0.78
+    }
+    const searchDist = LEVEL === 6
+      ? ((gun === 'r99' || gun === 'peacekeeper') ? (s.reloadTicks > reloadGate ? 275 : 260) : 320)
+      : ((slowGun || s.reloadTicks > reloadGate) ? (LEVEL === 5 ? 115 : 90) : 80)
+    const anchor = findPeekAnchor(o, m, target, allies, gun, desiredCover, searchDist)
     if (anchor) {
       const idx = anchor.twoSided && LEVEL === 6 ? (m.peekSide ? 1 : 0) : 0
       const active = anchor.sides[idx]
-      const mustHide = needSlowHide || s.reloadTicks > reloadGate
+      // 赫姆洛克只有已经紧贴墙角沿(<=38px)时才在连发间隔做 2-3 步极速闪缩，零损失射速。
+      const hemJiggleHide = LEVEL === 6 && burstGun && s.burstRemaining === 0 && s.fireCd > 3 &&
+        (tac.underFire || tac.losToMe >= 2) && !rushSolo && gap(s, active.H) <= 38
+      const devoSpinHide = LEVEL === 6 && gun === 'devotion' && s.spin < 0.10 && tac.incoming >= 2 && gap(s, active.H) <= 55
+      const mustHide = needSlowHide || s.reloadTicks > reloadGate || hemJiggleHide || devoSpinHide
       const lastEnemyShot = m.enemyFire?.[target.index] ?? -999
       const baitedSlow = LEVEL === 6 && enemySlow && (o.tick - lastEnemyShot >= 0 && o.tick - lastEnemyShot <= 24)
       const targetLookAway = !tac.aggro.get(target.index)?.aimMe
 
       if (mustHide) {
-        if (m.peekMode !== 'hide' && anchor.twoSided && LEVEL === 6 && slowGun && s.fireCd > 18) {
+        if (m.peekMode !== 'hide' && anchor.twoSided && LEVEL === 6 &&
+            ((slowGun && s.fireCd > 18) || s.reloadTicks > 18 || (burstGun && tac.recentlyHit && gap(anchor.sides[0].H, anchor.sides[1].H) <= 170))) {
           m.peekSide = 1 - idx
           m.peekSwap = true
         }
@@ -681,12 +828,13 @@ function combatAngle(o, m, target, allies, slot, gun, clear, tac) {
       } else if (m.peekMode === 'hide') {
         m.peekAge = (m.peekAge || 0) + 1
         if (!clear) m.peekDwell = (m.peekDwell || 0) + 1
-        const swapDone = !m.peekSwap || gap(s, anchor.O) < 42 || pathClear(o, s, active.H)
-        const maxHide = LEVEL === 6 ? 7 : 8
-        const timeoutHide = LEVEL === 6 ? 13 : 15
+        const swapDone = !m.peekSwap || gap(s, anchor.O) < 44 || pathClear(o, s, active.H)
+        const maxHide = LEVEL === 6 ? (burstGun ? 4 : 6) : 8
+        const timeoutHide = LEVEL === 6 ? (burstGun ? 7 : 12) : 15
         const readySlow = slowGun && !needSlowHide
+        const readyBurst = LEVEL === 6 && burstGun && s.fireCd <= 3 && s.reloadTicks <= reloadGate
         const earlyOut = LEVEL === 6 && (m.peekDwell || 0) >= 3 && swapDone && (baitedSlow || (targetLookAway && !tac.hittingMe?.size))
-        if (readySlow || earlyOut || ((m.peekDwell || 0) >= maxHide && swapDone) || m.peekAge >= timeoutHide ||
+        if (readySlow || readyBurst || earlyOut || ((m.peekDwell || 0) >= maxHide && swapDone) || m.peekAge >= timeoutHide ||
             (!tac.underFire && (m.peekDwell || 0) >= 4)) {
           m.peekMode = 'out'
           m.peekSwap = false
@@ -698,14 +846,16 @@ function combatAngle(o, m, target, allies, slot, gun, clear, tac) {
         m.peekAge = (m.peekAge || 0) + 1
         if (clear) m.peekDwell = (m.peekDwell || 0) + 1
         const burstTicks = slowGun ? 24 : LEVEL === 6 ? 18 : 20
-        const cutEarly = !slowGun && (m.peekDwell || 0) >= 10 &&
-          (tac.recentHitDmgMe >= 24 || (tac.recentlyHit && tac.incoming >= 2))
+        const heavyHit = tac.recentHitDmgMe >= 30 || (tac.recentlyHit && tac.incoming >= 2)
+        const shouldCycle = (tac.incoming >= 2 && (!devoSpun || tac.recentHitDmgMe >= 24) && !rushSolo) ||
+          (LEVEL === 6 && !devoSpun && !rushSolo && tac.recentHitDmgMe >= 38 && gap(s, active.H) <= 68)
+        const cutEarly = !slowGun && (m.peekDwell || 0) >= 8 && heavyHit
         if (!slowGun && !burstHold && ((m.peekDwell || 0) >= burstTicks || cutEarly)) {
-          if (tac.incoming >= 2) {
+          if (shouldCycle) {
             m.peekMode = 'hide'
             m.peekDwell = 0
             m.peekAge = 0
-            if (anchor.twoSided && LEVEL === 6 && gap(anchor.sides[0].H, anchor.sides[1].H) <= 145) {
+            if (anchor.twoSided && LEVEL === 6 && gap(anchor.sides[0].H, anchor.sides[1].H) <= 220) {
               m.peekSide = 1 - idx
               m.peekSwap = true
             }
@@ -717,25 +867,47 @@ function combatAngle(o, m, target, allies, slot, gun, clear, tac) {
       }
 
       const cur = anchor.sides[anchor.twoSided && LEVEL === 6 ? (m.peekSide ? 1 : 0) : 0]
+      if (LEVEL === 6) { m.coverAnchorActive = true; m.activeAnchor = cur }
       if (m.peekMode === 'hide') {
         const dest = m.peekSwap && gap(s, anchor.O) > 24 && !pathClear(o, s, cur.H) ? anchor.O : cur.H
         if (dest === cur.H) m.peekSwap = false
-        // 只有已进墙后或贴近墙边（<=58px）时才关闭躲弹，远距离回掩体过程中仍保持躲弹走位。
-        m.inCoverMove = !clear || gap(s, dest) <= 58
+        // 仅在缩掩体/断视线时关闭躲弹，确保立刻退回墙后。
+        m.inCoverMove = !clear || gap(s, dest) <= (LEVEL === 6 ? 78 : 58)
         if (gap(s, cur.H) <= 15 && !clear) {
           m.tucked = true
           return bearing(s, target)
         }
         return pathClear(o, s, dest) ? bearing(s, dest) : navAngle(o, m, dest.x, dest.y)
       } else {
-        if (gap(s, cur.P) > 15) {
+        if (gap(s, cur.P) > 18) {
+          // 猎杀在视线外贴角走直线最快到位；一旦暴露于敌方枪线，绝不关闭 dodge，由 dodge 带掩体牵引完成蛇皮贴角。
+          if (LEVEL === 6 && !clear) m.inCoverMove = true
           return pathClear(o, s, cur.P) ? bearing(s, cur.P) : navAngle(o, m, cur.P.x, cur.P.y)
         }
+        // 已站在 40/60 掩体边角 P 上：猎杀绝不在敌人视野内站桩(m.tucked)，保持贴角微幅横移交由 dodge 控节奏与暴露。
         const outDir = bearing(cur.H, cur.P)
-        const micro = Math.floor((o.tick + slot * 5) / 10) % 2 ? 1 : -1
-        const p = { x: s.x + Math.cos(outDir + micro * 1.15) * 32, y: s.y + Math.sin(outDir + micro * 1.15) * 32 }
-        if (gap(p, r) < r.radius - 22 && pathClear(o, s, p) && shotClear(o, p, target)) return outDir + micro * 1.15
-        return outDir
+        const jukeStride = LEVEL === 6 ? 12 : 10
+        const micro = Math.floor((o.tick + slot * 5) / jukeStride) % 2 ? 1 : -1
+        if (LEVEL === 6) {
+          const perp = dir + micro * Math.PI * 0.5
+          const p = { x: s.x + Math.cos(perp) * 30, y: s.y + Math.sin(perp) * 30 }
+          if (gap(p, r) < r.radius - 22 && pathClear(o, s, p) && shotClear(o, p, target) && gap(p, cur.H) <= 68) {
+            return perp
+          }
+          const q = { x: s.x - Math.cos(perp) * 30, y: s.y - Math.sin(perp) * 30 }
+          if (gap(q, r) < r.radius - 22 && pathClear(o, s, q) && shotClear(o, q, target) && gap(q, cur.H) <= 68) {
+            return perp + Math.PI
+          }
+          return outDir + micro * 1.25
+        }
+        const p = { x: s.x + Math.cos(outDir + micro * 1.35) * 26, y: s.y + Math.sin(outDir + micro * 1.35) * 26 }
+        if (gap(p, r) < r.radius - 22 && pathClear(o, s, p) && shotClear(o, p, target) && gap(p, cur.H) <= 56) {
+          return outDir + micro * 1.35
+        }
+        const hpDist = gap(s, cur.P)
+        if (hpDist > 6) return bearing(s, cur.P)
+        m.tucked = true
+        return bearing(s, target)
       }
     }
   } else if (LEVEL >= 4) {
@@ -793,6 +965,11 @@ function combatAngle(o, m, target, allies, slot, gun, clear, tac) {
   }
 
   if (!clear || d > reach[gun] * 0.94) {
+    // 猎杀：中短枪在开阔大厅被远距离敌方架住且自身射程不够时，逐掩体柱/墙角跳跃靠近，绝不裸奔吃狙。
+    if (LEVEL === 6 && clear && d > reach[gun] * 0.94 && !tac.retreating) {
+      const stepCover = findForwardCover(o, target, 340)
+      if (stepCover) return bearing(s, stepCover)
+    }
     // 猎杀：队友已贴近另一侧夹击墙后敌人时，中远程架枪位稳住当前卡角压制阵位不放弃交叉枪线。
     const ch = LEVEL === 6 && !clear ? m.cornerHold : null
     const anchorGun = gun === 'hemlok' || gun === 'devotion' || gun === 'sentinel'
@@ -908,6 +1085,8 @@ export function decide(obs, mem) {
   mem.inCoverMove = false
   mem.tucked = false
   mem.holdingCorner = false
+  mem.coverAnchorActive = false
+  mem.activeAnchor = null
   const { target, clear } = selectContact(obs, mem, allies, gun, tac)
   const margin = Math.min(r.radius * 0.55, [0, 15, 28, 65, 105, 135, 165][LEVEL])
   const advance = gap(s, r) > r.radius - margin
@@ -951,8 +1130,8 @@ export function decide(obs, mem) {
     mem.cover?.x && mem.cover.until > obs.tick && !s.phased && !s.reloadTicks
   let moveAngle = tuckedPk ? bearing(s, mem.last) : target && !advance ? combatAngle(obs, mem, target, allies, slot, gun, clear, tac)
     : travel(obs, mem, allies, slot, advance, tac)
-  const pincer = LEVEL === 5 && gun === 'peacekeeper'
-  const pressing = pincer && s.fireCd <= 10 && !s.reloadTicks
+  const pincer = LEVEL >= 5 && gun === 'peacekeeper'
+  const pressing = pincer && s.fireCd <= 10 && !s.reloadTicks && (LEVEL !== 6 || !tac?.retreating)
   // 猎杀全程启用控暴露走位；大师在换弹、低血或被多枪瞄准时启用，清晰拉开两档梯度。
   const needDodge = LEVEL === 6 || (LEVEL === 5 && (s.reloadTicks || s.hp < 80 || (tac && tac.incoming >= 2)))
   if (!pressing && !mem.inCoverMove && needDodge && target && !advance) {
@@ -1502,6 +1681,9 @@ function aimShot(obs, mem, target, targetClear, moveAngle, tac) {
       mem.aimSince = obs.tick
       mem.aimVx = target.vx
       mem.aimVy = target.vy
+      mem.aimPrevVx = target.vx
+      mem.aimPrevVy = target.vy
+      mem.aimFlipTick = -99
     }
     const age = obs.tick - mem.aimSince
     const speed = sniper ? 2900 : shotgun ? 1230 : lmg ? 2025 : id === 'r99' ? 1440 : 1800
@@ -1511,17 +1693,22 @@ function aimShot(obs, mem, target, targetClear, moveAngle, tac) {
     const muzzle = s.radius + 4
     const rank = LEVEL - 1
 
-    // 敌车位置滞后，枪口从本车移动前的位置起算。猎杀结合近期走位抑制左右变向时的过度提前。
+    // 敌车位置滞后，枪口从本车移动前的位置起算。猎杀区分稳态跑动与 AD 变向晃身，稳态满提前、变向抑过冲。
     const delay = (obs.tick - obs.observedTick) / 30
     const lead = shotgun && LEVEL === 5 && x*x + y*y < 220**2 ? 0.62 : [0, 0.16, 0.36, 0.57, 0.78, 1][rank]
     let vx = target.vx
     let vy = target.vy
     if (LEVEL === 6) {
-      const weight = target.state === 'walk' ? 0.2 : 1
+      if ((vx * (mem.aimPrevVx || 0) + vy * (mem.aimPrevVy || 0)) < -1600) mem.aimFlipTick = obs.tick
+      mem.aimPrevVx = vx
+      mem.aimPrevVy = vy
+      const oscillating = target.state === 'walk' && (obs.tick - (mem.aimFlipTick ?? -99)) <= 22
+      const weight = target.state !== 'walk' ? 1 : oscillating ? 0.22 : 0.65
       mem.aimVx += (vx - mem.aimVx) * weight
       mem.aimVy += (vy - mem.aimVy) * weight
-      vx = 0.4 * vx + 0.6 * mem.aimVx
-      vy = 0.4 * vy + 0.6 * mem.aimVy
+      const mix = oscillating ? 0.35 : 0.75
+      vx = mix * vx + (1 - mix) * mem.aimVx
+      vy = mix * vy + (1 - mix) * mem.aimVy
     }
     let d = Math.sqrt(x * x + y * y)
     let dx = x
@@ -1627,7 +1814,7 @@ function aimShot(obs, mem, target, targetClear, moveAngle, tac) {
         ads = targetClear && d > th
       } else {
         const th = LEVEL === 6
-          ? (sniper ? 70 : lmg ? 105 : burst ? 125 : shotgun ? 150 : 195)
+          ? (sniper ? 70 : lmg ? 135 : burst ? 120 : shotgun ? 145 : 148)
           : LEVEL === 5
             ? (sniper ? 80 : lmg ? 115 : burst ? 130 : shotgun ? 155 : 200)
             : (sniper ? 90 : lmg ? 125 : burst ? 140 : shotgun ? 170 : 215)
@@ -1720,7 +1907,9 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
     const rushGap = elite && targetClear && !tac?.retreating && !tac?.underFire && life >= 135 && dist > 220 && dist < 500 &&
       (target.activeWeapon === 'sentinel' || target.state === 'heal' ||
         (mem.eDmg?.[target.index] && tick - mem.eDmg[target.index].tick < 150 && mem.eDmg[target.index].val >= 60))
-    if (!(expert && protectedByDome && (busy || s.heal)) && move > 0.2 && (LEVEL < 3 ? dist < 850 : edge < 15 || hit || rushGap || (targetClear &&
+    const pkClose = elite && gun.id === 'peacekeeper' && targetClear && !tac?.retreating && s.fireCd <= 6 && dist > 110 && dist < 240
+    const reloadTuck = elite && s.reloadTicks > 10 && targetClear && hit
+    if (!(expert && protectedByDome && (busy || s.heal)) && move > 0.2 && (LEVEL < 3 ? dist < 850 : edge < 15 || hit || rushGap || pkClose || reloadTuck || (targetClear &&
         (busy || Math.abs(action.strafe) > 0.65 || (gun.id === 'peacekeeper' && dist > 150))))) {
       const rate = s.angularVelocity + clamp(action.turn * (action.fire || (s.adsProgress || 0) >= 0.5 ? 4.8 : 6.2) - s.angularVelocity, -1.6, 1.6)
       const a = s.angle + rate / 30 + Math.atan2(action.strafe, action.forward)
@@ -1741,13 +1930,14 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
       const wraithThreat = s.dangerSense || hit || s.snareTicks > 0 || (elite && !!tac?.hittingMe?.size)
       action.tactical = (expert && s.reloadTicks > 20 && s.dangerSense && (hit || vulnerable)) ||
         (team && edge < -35 && (ring.dps >= 16 || s.hp < 35)) ||
-        wraithThreat && (life < (elite ? 88 : team ? 73 : 48) ||
+        wraithThreat && (life < (elite ? 92 : team ? 73 : 48) ||
+          (elite && tac?.incoming >= 2 && life <= 108 && hit) ||
           (expert && (s.snareTicks > 0 || (busy && vulnerable) || (elite && hit && obs.enemies.length > 1 && vulnerable))))
     } else if (hero === 'gibraltar') {
-      const far = expert ? !obs.enemies.some(e => !e.phased && gap(s, e) < 175) : dist > 160
-      const gibbyUrgent = elite ? (s.shield === 0 && life <= 95) : vulnerable
+      const far = expert ? !obs.enemies.some(e => !e.phased && gap(s, e) < (elite && life <= 80 ? 115 : 175)) : dist > 160
+      const gibbyUrgent = elite ? ((s.shield === 0 && (tac?.underFire || hit || life <= 105)) || (tac?.incoming >= 2 && life <= 130)) : vulnerable
       action.tactical = !dome && far && (targetClear || !!exposed || (hit && edge > 0)) &&
-        (aid || (gibbyUrgent && (busy || hit || !targetClear)) || (elite && s.reloadTicks > 36 && hit && s.shield < 25))
+        (aid || (gibbyUrgent && (busy || hit || !targetClear || (elite && tac?.incoming >= 2))) || (elite && s.reloadTicks > 48 && hit && s.shield < 40))
     } else if (hero === 'rampart') {
       action.tactical = (!slow || window) && facing && targetClear && dist > 105 &&
         dist < (sniper ? 1450 : team ? 870 : 540)
@@ -1837,7 +2027,8 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
   }
 
   // 空仓时哨兵充能 75 步同时装满，快于 108 步空仓换弹。低盾时保留最后一颗小电。
-  const rest = quiet && !hit && !action.fire && edge > (expert && ring.state === 'shrink' ? 115 : 15)
+  const coverQuiet = quiet || (elite && !targetClear && !exposed && (s.shield === 0 || life < 90) && tick - (mem.skillContact ?? -100) > 3)
+  const rest = coverQuiet && !hit && !action.fire && edge > (expert && ring.state === 'shrink' ? 115 : 15)
   if (emptyCharge || (sniper && LEVEL >= 2 && (team || gun.ammo < gun.magSize) && rest && !exposed &&
       supplies.cell > (expert && s.shield <= 45 ? 1 : 0) && s.sentinelAmpTicks < (expert ? 460 : 1) &&
       (!expert || !s.reloadTicks || s.reloadTicks > 75))) {
@@ -1855,9 +2046,12 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
     return
   }
 
-  // R-99 保留最后一发可缩短约一半换弹时间。猎杀在敌人可见交火时不因短时断视线(如圆顶/柱子)就急着重装半满弹匣。
+  // R-99 保留最后一发可缩短约一半换弹时间。猎杀躲在墙后安全时主动补满低弹匣，接敌暴露时则不因短暂遮挡打断输出。
   const quick = gun.id === 'r99'
-  const eliteCombatRefill = gun.id === 'hemlok' ? 0.18 : gun.id === 'devotion' ? 0.23 : 0.25
+  const safeCoverRefill = elite && !targetClear && !exposed && mem.peekMode === 'hide'
+  const eliteCombatRefill = safeCoverRefill
+    ? (gun.id === 'hemlok' ? 0.38 : gun.id === 'devotion' ? 0.40 : 0.42)
+    : (gun.id === 'hemlok' ? 0.18 : gun.id === 'devotion' ? 0.23 : 0.25)
   const refill = elite && obs.enemies.length > 0 && tick - (mem.skillContact ?? -100) < 35
     ? eliteCombatRefill
     : (expert ? (quick ? 0.75 : 0.50) : team ? 0.7 : LEVEL * 0.15)
@@ -1931,6 +2125,15 @@ function dodge(o, mem, target, moveAngle, gun, tac) {
     ? [moveAngle, axis + side * spread, axis - side * spread, axis + Math.PI / 2, axis - Math.PI / 2, axis + 2.25, axis - 2.25]
     : [moveAngle, axis + side * spread, axis - side * spread, axis + Math.PI / 2, axis - Math.PI / 2]
   const urgent = !!(s.dangerSense || tac?.hittingMe?.size || source?.firing)
+  // 猎杀在无现成掩体支点时，横移也天然贴近附近可藏身实墙/柱体；有掩体支点时紧贴 40/60 墙角沿晃身不游离空地。
+  const anchorCur = LEVEL === 6 && mem.peekMode === 'out' ? mem.activeAnchor : null
+  let nearWall = null, nearWallD2 = 320 * 320
+  if (LEVEL === 6 && !anchorCur) {
+    for (const w of o.map.walls) {
+      const d2 = navRectDist2(s, w)
+      if (d2 < nearWallD2) { nearWallD2 = d2; nearWall = w }
+    }
+  }
   let best = Infinity, angle = moveAngle
   for (const a of cands) {
     const ux = Math.cos(a), uy = Math.sin(a)
@@ -1946,6 +2149,18 @@ function dodge(o, mem, target, moveAngle, gun, tac) {
       if (source && source !== target && !shotClear(o, source, p)) cost -= 4
     }
     if (!s.reloadTicks && !shotClear(o, p, target)) cost += LEVEL === 6 && s.burstRemaining > 0 ? 14 : 4
+    if (anchorCur && shotClear(o, p, target)) {
+      const dH = gap(p, anchorCur.H), curDH = gap(s, anchorCur.H)
+      if (dH <= 68) cost -= 5.0
+      else if (dH < curDH) cost -= 3.6
+      else if (dH > 110) cost += 9.5
+      else cost += 4.2
+    } else if (nearWall && shotClear(o, p, target)) {
+      const nextD = Math.sqrt(navRectDist2(p, nearWall))
+      const curD = Math.sqrt(nearWallD2)
+      if (curD > 62 && nextD < curD) cost -= 4.2
+      else if (nextD > 155) cost += 3.5
+    }
     // 大师/猎杀每一步横移都同步控暴露：绝不横移踏进多名敌人交叉火力，优先切角把暴露人数降到 <=1。
     if (LEVEL >= 5 && o.enemies.length >= 2) {
       const exp = countExposure(o, p)
