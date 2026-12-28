@@ -64,7 +64,9 @@ const WEAPON_PERKS = {
 const KEYBIND_STORAGE_KEY = 'tanke-s3-keybinds-v1';
 const ADS_MODE_STORAGE_KEY = 'tanke-s3-ads-mode-v1';
 const SLIDE_MODE_STORAGE_KEY = 'tanke-s3-slide-mode-v1';
+const AUTO_LOCK_STORAGE_KEY = 'tanke-s3-auto-lock-v1';
 const VOLUME_STORAGE_KEY = 'tanke-s3-volume-v1';
+const GESTURE_DISMISSED_KEY = 'tanke-s3-gesture-hint-dismissed-v1';
 
 const KEYBIND_SPEC = [
   { id: 'up', label: '上移', def: 'KeyW' },
@@ -284,7 +286,41 @@ const pointer = {
   clientY: 0,
   world: null,
 };
-let lockPref = false; // User enabled Pointer Lock (or Fullscreen human play); canvas click auto-relocks after Esc
+function loadAutoLock() {
+  try {
+    const raw = localStorage.getItem(AUTO_LOCK_STORAGE_KEY);
+    if (raw === '0') return false;
+    if (raw === '1') return true;
+  } catch {
+    // ignore storage errors
+  }
+  return true;
+}
+
+function saveAutoLock(on) {
+  try {
+    localStorage.setItem(AUTO_LOCK_STORAGE_KEY, on ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let autoLockMouse = loadAutoLock(); // Clicking canvas automatically enters Pointer Lock (Esc releases)
+const rightTrack = {
+  active: false,
+  downAt: 0,
+  x: 0,
+  y: 0,
+  moves: 0,
+  escAt: 0,
+};
+let gestureHintDismissed = (() => {
+  try {
+    return localStorage.getItem(GESTURE_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
 let healIntent = null; // 'cell' | 'battery' | 'medkit' | null
 let healIntentTicks = 0;
 let healObservedActive = false;
@@ -766,7 +802,7 @@ function renderArenaBoard() {
     return `
       <section class="arena-slot" data-slot="${i}" aria-label="${label} 号">
         <div class="draft-card-head">${label}
-          <button type="button" class="roster-ctrl-btn${human ? ' human' : ''}" aria-pressed="${human}" aria-label="${label} 号切换手操">${human ? '手操' : `<img class="ctrl-rank-icon" src="./assets/ranks/${rankId}.png" alt=""><span>${rankName}</span>`}</button>
+          <button type="button" class="roster-ctrl-btn${human ? ' human' : ''}" aria-pressed="${human}" aria-label="${label} 号切换手操" title="${human ? '当前手操 · 点击切回 AI' : `${rankName} AI · 点击切换手操`}">${human ? '手操' : `<img class="ctrl-rank-icon" src="./assets/ranks/${rankId}.png" alt="${rankName}">`}</button>
         </div>
         <div class="slot-heroes">
           ${HERO_LIST.map(h => `
@@ -1014,6 +1050,108 @@ function buildSquadRows() {
   syncAllLoadoutTriggers();
 }
 
+function detectBrowserGestureGuide() {
+  const ua = navigator.userAgent || '';
+  const host = location.hostname || 'laptop.tail4d706e.ts.net';
+  if (/Edg\//i.test(ua)) {
+    return {
+      browser: 'Edge',
+      url: 'edge://settings/appearance',
+      title: '检测到右键被 Edge 鼠标手势拦截',
+      desc: `浏览器禁止网页直接跳设置页：复制地址在新标签打开 → 鼠标手势 → 配置鼠标手势 → 阻止列表添加 ${host}（也可直接按住 ${formatKeyCode(keybinds.ads)} 开镜）`,
+    };
+  }
+  if (/Vivaldi\//i.test(ua)) {
+    return {
+      browser: 'Vivaldi',
+      url: 'vivaldi://settings/mouse/',
+      title: '检测到右键被 Vivaldi 鼠标手势拦截',
+      desc: `复制地址在新标签打开 → 关闭鼠标手势或将 ${host} 加入例外（也可直接按住 ${formatKeyCode(keybinds.ads)} 开镜）`,
+    };
+  }
+  if (/OPR\//i.test(ua)) {
+    return {
+      browser: 'Opera',
+      url: 'opera://settings/userInterface',
+      title: '检测到右键被 Opera 鼠标手势拦截',
+      desc: `复制地址在新标签打开 → 关闭鼠标手势（也可直接按住 ${formatKeyCode(keybinds.ads)} 开镜）`,
+    };
+  }
+  if (/Firefox\//i.test(ua)) {
+    return {
+      browser: 'Firefox',
+      url: 'about:addons',
+      title: '检测到右键被浏览器手势扩展拦截',
+      desc: `复制地址在新标签打开 → 在手势扩展中将 ${host} 加入排除名单（也可直接按住 ${formatKeyCode(keybinds.ads)} 开镜）`,
+    };
+  }
+  return {
+    browser: 'Chrome',
+    url: 'chrome://extensions',
+    title: '检测到右键被浏览器手势或扩展拦截',
+    desc: `复制地址在新标签打开 → 在手势扩展（或系统手势软件）中排除 ${host}（也可直接按住 ${formatKeyCode(keybinds.ads)} 开镜）`,
+  };
+}
+
+async function copyTextSafe(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function showGestureHint(force = false) {
+  const el = $('gestureHint');
+  if (!el) return;
+  if (!force && (gestureHintDismissed || !el.hidden || !isHumanActive() || app.modalOpen)) return;
+  const guide = detectBrowserGestureGuide();
+  setText($('gestureTitle'), guide.title);
+  setText($('gestureDesc'), guide.desc);
+  setText($('btnCopySettingsUrl'), `复制 ${guide.browser} 设置地址`);
+  setText($('btnCopyHost'), '复制本站域名');
+  el.hidden = false;
+  if (document.pointerLockElement === canvas) {
+    exitCanvasPointerLock();
+  }
+}
+
+function hideGestureHint(persist = false) {
+  const el = $('gestureHint');
+  if (el) el.hidden = true;
+  if (persist) {
+    gestureHintDismissed = true;
+    try {
+      localStorage.setItem(GESTURE_DISMISSED_KEY, '1');
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function reportRightClickHijack(reason) {
+  if (!isHumanActive() || app.modalOpen) return;
+  if (adsMode === 'toggle' && reason !== 'lock-drop') return;
+  rightTrack.active = false;
+  showGestureHint(false);
+}
+
 function clearInputs() {
   latched.fire = false;
   latched.slide = false;
@@ -1114,12 +1252,8 @@ function syncPointerLockUI() {
   const locked = document.pointerLockElement === canvas;
   pointer.locked = locked;
   arenaWrap.classList.toggle('pointer-locked', locked);
-  const btn = $('btnPointerLock');
-  if (!btn) return;
-  btn.hidden = !isHumanActive();
-  btn.setAttribute('aria-pressed', String(locked));
-  const label = btn.querySelector('span');
-  if (label) setText(label, locked ? '已锁鼠' : lockPref ? '点画布锁' : '锁鼠');
+  $('autoLockOn')?.setAttribute('aria-pressed', String(autoLockMouse));
+  $('autoLockOff')?.setAttribute('aria-pressed', String(!autoLockMouse));
 }
 
 function syncFullscreenUI() {
@@ -1203,7 +1337,6 @@ function syncModeUI() {
   $('btnPlayKey').hidden = !pureAiArena;
   canvas.style.cursor = humanActive ? 'crosshair' : 'default';
   if (!humanActive) {
-    lockPref = false;
     exitCanvasPointerLock();
   }
   syncPointerLockUI();
@@ -2089,39 +2222,36 @@ function wireEvents() {
   });
   $('btnCloseDrawer').addEventListener('click', () => setDrawerOpen(false));
 
-  // Pointer Lock & Fullscreen (+ Keyboard Lock) immersive controls
-  $('btnPointerLock')?.addEventListener('click', (e) => {
-    e.currentTarget.blur();
-    if (document.pointerLockElement === canvas) {
-      lockPref = false;
-      exitCanvasPointerLock();
-    } else {
-      lockPref = true;
-      setDrawerOpen(false);
-      requestCanvasPointerLock();
-    }
+  // Auto Pointer Lock setting & Fullscreen (+ Keyboard Lock) controls
+  $('autoLockOn')?.addEventListener('click', () => {
+    autoLockMouse = true;
+    saveAutoLock(true);
+    syncPointerLockUI();
+  });
+
+  $('autoLockOff')?.addEventListener('click', () => {
+    autoLockMouse = false;
+    saveAutoLock(false);
+    exitCanvasPointerLock();
     syncPointerLockUI();
   });
 
   $('btnFullscreen')?.addEventListener('click', (e) => {
     e.currentTarget.blur();
     if (document.fullscreenElement) {
-      lockPref = false;
       exitCanvasPointerLock();
       document.exitFullscreen?.().catch(() => {});
     } else {
       setDrawerOpen(false);
       // Chromium consumes transient user activation on requestFullscreen(),
       // so requestPointerLock() MUST be invoked BEFORE requestFullscreen().
-      if (isHumanActive() && !app.modalOpen) {
-        lockPref = true;
+      if (isHumanActive() && !app.modalOpen && autoLockMouse) {
         requestCanvasPointerLock();
       }
       const req = document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
         ?? document.documentElement.requestFullscreen?.();
       if (req && typeof req.then === 'function') {
         req.then(() => {
-          lockGameKeys();
           syncFullscreenUI();
           syncPointerLockUI();
         }).catch(() => {});
@@ -2135,8 +2265,14 @@ function wireEvents() {
     const locked = document.pointerLockElement === canvas;
     pointer.locked = locked;
     if (!locked) {
+      const now = performance.now();
+      const nonEscDrop = now - rightTrack.escAt > 650;
+      const duringRight = rightTrack.active || (now - rightTrack.downAt < 1200 && rightTrack.downAt > 0);
       pointer.down = false;
       pointer.adsDown = false;
+      if (nonEscDrop && duringRight) {
+        reportRightClickHijack('lock-drop');
+      }
     } else {
       ensureCursorInArena();
     }
@@ -2147,13 +2283,55 @@ function wireEvents() {
     syncPointerLockUI();
   });
 
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && rightTrack.active && performance.now() - rightTrack.downAt < 2500) {
+      reportRightClickHijack('visibility');
+    }
+  });
+
+  $('btnShowGestureHelp')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    setDrawerOpen(false);
+    showGestureHint(true);
+  });
+
+  $('btnCopySettingsUrl')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.blur();
+    const guide = detectBrowserGestureGuide();
+    const ok = await copyTextSafe(guide.url);
+    setText(btn, ok ? '已复制 · 新标签 Ctrl+V 回车' : guide.url);
+  });
+
+  $('btnCopyHost')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.blur();
+    const host = location.hostname || 'laptop.tail4d706e.ts.net';
+    const ok = await copyTextSafe(host);
+    setText(btn, ok ? `已复制 ${host}` : host);
+  });
+
+  $('btnQuickToggleAds')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    adsMode = 'toggle';
+    adsToggled = false;
+    pointer.adsDown = false;
+    saveAdsMode(adsMode);
+    syncAdsModeUI();
+    hideGestureHint(false);
+  });
+
+  $('btnDismissGesture')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    hideGestureHint(true);
+  });
+
   document.addEventListener('fullscreenchange', () => {
     const isFs = !!document.fullscreenElement;
     if (isFs) {
       lockGameKeys();
     } else {
       unlockGameKeys();
-      lockPref = false;
       exitCanvasPointerLock();
     }
     syncFullscreenUI();
@@ -2167,14 +2345,17 @@ function wireEvents() {
     adsMode = 'hold';
     adsToggled = false;
     pointer.adsDown = false;
+    autoLockMouse = true;
     slideMode = 'hold';
     slideToggled = false;
     slideObservedActive = false;
     slideTogglePendingTicks = 0;
     saveKeybinds(keybinds);
     saveAdsMode(adsMode);
+    saveAutoLock(true);
     saveSlideMode(slideMode);
     syncAdsModeUI();
+    syncPointerLockUI();
     syncSlideModeUI();
     syncKeybindUI();
     updateHud();
@@ -2224,16 +2405,24 @@ function wireEvents() {
       pointer.active = true;
       pointer.clientX = clamp(pointer.clientX + dx, rect.left + 2, rect.right - 2);
       pointer.clientY = clamp(pointer.clientY + dy, rect.top + 2, rect.bottom - 2);
+      if (rightTrack.active && (e.buttons & 2)) rightTrack.moves++;
       if (pointer.down && (e.buttons & 1) === 0) pointer.down = false;
-      if (pointer.adsDown && (e.buttons & 2) === 0) pointer.adsDown = false;
+      if (pointer.adsDown && (e.buttons & 2) === 0) {
+        pointer.adsDown = false;
+        reportRightClickHijack('swallowed-up');
+      }
       return;
     }
     if (e.target !== canvas) return;
     pointer.active = true;
     pointer.clientX = e.clientX;
     pointer.clientY = e.clientY;
+    if (rightTrack.active && (e.buttons & 2)) rightTrack.moves++;
     if (pointer.down && (e.buttons & 1) === 0) pointer.down = false;
-    if (pointer.adsDown && (e.buttons & 2) === 0) pointer.adsDown = false;
+    if (pointer.adsDown && (e.buttons & 2) === 0) {
+      pointer.adsDown = false;
+      reportRightClickHijack('swallowed-up');
+    }
   }, true);
 
   window.addEventListener('pointerdown', (e) => {
@@ -2243,21 +2432,21 @@ function wireEvents() {
       pointer.active = true;
       pointer.clientX = e.clientX;
       pointer.clientY = e.clientY;
-      // If user opted into Pointer Lock (or Fullscreen human mode) and released via Esc, clicking canvas re-locks cleanly
-      if ((lockPref || document.fullscreenElement) && isHumanActive() && drawer.hidden) {
+      // Clicking anywhere on the battlefield automatically locks the pointer (Esc releases for UI clicks)
+      const hintClosed = $('gestureHint')?.hidden !== false;
+      if ((autoLockMouse || document.fullscreenElement) && isHumanActive() && drawer.hidden && hintClosed) {
         requestCanvasPointerLock();
-        if (e.button === 0) {
-          if (document.activeElement && document.activeElement !== document.body) {
-            document.activeElement.blur();
-          }
-          return;
-        }
       }
     }
     if (e.button === 0) {
       pointer.down = true;
       latched.fire = true;
     } else if (e.button === 2) {
+      rightTrack.active = true;
+      rightTrack.downAt = performance.now();
+      rightTrack.x = e.clientX;
+      rightTrack.y = e.clientY;
+      rightTrack.moves = 0;
       if (adsMode === 'toggle') adsToggled = !adsToggled;
       else pointer.adsDown = true;
     }
@@ -2268,11 +2457,25 @@ function wireEvents() {
 
   window.addEventListener('pointerup', (e) => {
     if (e.button === 0) pointer.down = false;
-    if (e.button === 2) pointer.adsDown = false;
+    if (e.button === 2) {
+      const wasActive = rightTrack.active;
+      const jumped = Math.hypot(e.clientX - rightTrack.x, e.clientY - rightTrack.y) > 28;
+      const suppressedMoves = document.pointerLockElement !== canvas && jumped && rightTrack.moves <= 1;
+      rightTrack.active = false;
+      pointer.adsDown = false;
+      if (wasActive && suppressedMoves) {
+        reportRightClickHijack('suppressed-moves');
+      }
+    }
   }, true);
   window.addEventListener('pointercancel', () => {
+    const wasAds = pointer.adsDown || rightTrack.active;
     pointer.down = false;
     pointer.adsDown = false;
+    rightTrack.active = false;
+    if (wasAds) {
+      reportRightClickHijack('pointercancel');
+    }
   }, true);
 
   // Let real controls handle their own clicks, then stop them below document.
@@ -2308,10 +2511,14 @@ function wireEvents() {
   }
 
   window.addEventListener('blur', () => {
+    const hijackedByBlur = rightTrack.active && performance.now() - rightTrack.downAt < 2200;
     hideDetail();
     held.clear();
     clearInputs();
-    pointer.down = false;
+    rightTrack.active = false;
+    if (hijackedByBlur) {
+      reportRightClickHijack('blur');
+    }
   });
 
   // Keyboard bindings, Modal Esc & Keybind capture
@@ -2330,6 +2537,7 @@ function wireEvents() {
   window.addEventListener('keydown', (e) => {
     e.stopImmediatePropagation();
     const code = e.code;
+    if (code === 'Escape') rightTrack.escAt = performance.now();
     if (detailAnchor && code === 'Escape') hideDetail();
     if (e.target === detailAnchor && (code === 'PageUp' || code === 'PageDown')) {
       e.preventDefault();

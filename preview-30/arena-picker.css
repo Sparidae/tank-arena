@@ -37,50 +37,59 @@
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
-  padding: 5px 2px 4px;
+  padding: 7px 4px 5px;
   border: 1px solid color-mix(in srgb, var(--team) 38%, #1e293b);
-  border-radius: 6px;
+  border-radius: 7px;
   background: color-mix(in srgb, var(--team) 9%, #111722);
-  color: #cbd8ec;
-  font: 700 12px/1.1 var(--numeric);
+  color: #8c9eb8;
+  font: 500 11px/1.05 var(--numeric);
   cursor: pointer;
   transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
 }
 .rank-btn img {
   display: block;
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
   object-fit: contain;
   pointer-events: none;
-  filter: drop-shadow(0 2px 3px #0009);
+  filter: drop-shadow(0 2px 4px #000c);
+  transition: transform 120ms ease;
+}
+.rank-btn span {
+  opacity: .82;
+  letter-spacing: .02em;
 }
 .rank-btn:hover {
   border-color: #eff4ff;
-  color: #fff;
+  color: #cbd8ec;
   background: color-mix(in srgb, var(--team) 18%, #182233);
 }
+.rank-btn:hover img { transform: scale(1.06); }
 .rank-btn[aria-pressed="true"] {
   border-color: var(--gold);
   background: #453719;
-  color: var(--gold);
-  box-shadow: 0 0 8px #ffcf4538;
+  color: #e6c565;
+  box-shadow: 0 0 10px #ffcf4538;
 }
+.rank-btn[aria-pressed="true"] img { transform: scale(1.06); }
+.rank-btn[aria-pressed="true"] span { opacity: 1; font-weight: 600; }
 .rank-btn:focus-visible { outline: 2px solid #94e7ff; outline-offset: 0; z-index: 1; }
 .arena-slot .roster-ctrl-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  padding: 0 6px;
 }
 .ctrl-rank-icon {
   display: block;
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
   object-fit: contain;
   flex-shrink: 0;
   pointer-events: none;
+  filter: drop-shadow(0 1px 2px #0009);
 }
 .is-3v3 .squad-board {
   grid-template-columns: repeat(3, minmax(0, 1fr)) 26px repeat(3, minmax(0, 1fr));
@@ -133,7 +142,8 @@
   aspect-ratio: 4 / 5;
   background: linear-gradient(150deg, var(--accent), var(--deep));
 }
-.arena-slot img {
+.slot-heroes img,
+.slot-weapons img {
   display: block;
   width: 100%;
   min-width: 0;
@@ -182,8 +192,9 @@
 .loadout-title { font-size: clamp(19px, 1.6vw, 24px); letter-spacing: .04em; }
 .loadout-actions button { height: 36px; font-size: var(--action); }
 .loadout-close { width: 36px; }
-.arena-slot .roster-ctrl-btn { font: 700 14px/1 var(--numeric); height: 30px; min-width: 52px; color: #dce7f8; }
-.arena-slot .roster-ctrl-btn.human { color: var(--gold); }
+.arena-slot .roster-ctrl-btn { font: 700 14px/1 var(--numeric); height: 30px; min-width: 34px; color: #dce7f8; }
+.arena-slot .roster-ctrl-btn .ctrl-rank-icon { width: 22px; height: 22px; }
+.arena-slot .roster-ctrl-btn.human { min-width: 48px; color: var(--gold); }
 .slot-weapons span { padding-inline: 5px; }
 .arena-slot button:focus-visible { outline: 2px solid #94e7ff; outline-offset: 0; z-index: 1; }
 
@@ -289,8 +300,8 @@
 @media (max-width: 1090px) {
   .loadout-backdrop.is-3v3 .loadout-modal { gap: 9px; padding: 10px; }
   .is-3v3 .arena-ranks { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); gap: 6px; }
-  .rank-btn img { width: 26px; height: 26px; }
-  .rank-btn { font-size: 11px; padding: 4px 1px 3px; }
+  .rank-btn img { width: 36px; height: 36px; }
+  .rank-btn { font-size: 10.5px; padding: 5px 2px 4px; }
   .is-3v3 .squad-board { grid-template-columns: repeat(3, minmax(0, 1fr)) 16px repeat(3, minmax(0, 1fr)); gap: 6px; }
   .arena-slot { padding: 4px; gap: 5px; }
   .slot-weapons button { font-size: 13px; }
@@ -311,13 +322,14 @@
   .is-3v3 .squad-board::before { display: none; }
   .arena-slot { gap: 4px; padding: 3px; }
   .arena-slot .draft-card-head { font-size: 13px; gap: 2px; padding: 0 2px; }
-  .arena-slot .roster-ctrl-btn { min-width: 38px; font-size: 13px; padding-inline: 3px; }
+  .arena-slot .roster-ctrl-btn { min-width: 30px; font-size: 13px; padding-inline: 4px; }
+  .arena-slot .roster-ctrl-btn .ctrl-rank-icon { width: 18px; height: 18px; }
   .slot-heroes, .slot-weapons { gap: 2px; }
   .slot-weapons button { height: 28px; }
 }
 @media (width < 590px) {
-  .rank-btn span { font-size: 10.5px; }
-  .rank-btn img { width: 22px; height: 22px; }
+  .rank-btn span { font-size: 10px; }
+  .rank-btn img { width: 28px; height: 28px; }
   .loadout-backdrop { padding: 8px; }
   .loadout-modal { width: 100%; padding: 10px; gap: 10px; }
   .loadout-head { gap: 4px; }

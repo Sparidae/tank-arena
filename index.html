@@ -83,11 +83,8 @@
         <span id="volPct" class="vol-pct">70%</span>
       </div>
 
-      <div class="stage-actions" aria-label="沉浸操作">
-        <button id="btnPointerLock" type="button" class="mini-btn accent-btn" aria-pressed="false" title="锁定鼠标防浏览器右键手势（Esc 释放）">
-          <svg><use href="#i-lock"/></svg><span>锁鼠</span>
-        </button>
-        <button id="btnFullscreen" type="button" class="mini-btn accent-btn" aria-pressed="false" title="全屏并独占键鼠（防 Ctrl+W 与右键手势）">
+      <div class="stage-actions" aria-label="全屏控制">
+        <button id="btnFullscreen" type="button" class="mini-btn accent-btn" aria-pressed="false" title="全屏并独占键盘快捷键（防 Ctrl+W / Ctrl+R）与鼠标">
           <svg><use href="#i-fs"/></svg><span>全屏</span>
         </button>
       </div>
@@ -161,6 +158,20 @@
 
       <div class="arena-wrap" id="arenaWrap">
         <canvas id="arena"></canvas>
+
+        <!-- Auto-detected Right-Click Gesture Conflict Helper -->
+        <div class="gesture-banner" id="gestureHint" hidden role="status" aria-live="polite">
+          <div class="gesture-banner-main">
+            <strong id="gestureTitle">检测到右键被浏览器手势拦截</strong>
+            <span id="gestureDesc"></span>
+          </div>
+          <div class="gesture-banner-actions">
+            <button id="btnCopySettingsUrl" type="button" class="mini-btn accent-btn">复制设置地址</button>
+            <button id="btnCopyHost" type="button" class="mini-btn">复制本站域名</button>
+            <button id="btnQuickToggleAds" type="button" class="mini-btn">改用切换开镜</button>
+            <button id="btnDismissGesture" type="button" class="icon-btn sm" title="关闭并不再自动提示" aria-label="关闭"><svg><use href="#i-close"/></svg></button>
+          </div>
+        </div>
 
         <!-- Play Mode Bottom-Center Apex HUD -->
         <div class="apex-hud" id="playHud">
@@ -268,6 +279,17 @@
             <button id="adsHold" type="button" aria-pressed="true">按住</button>
             <button id="adsToggle" type="button" aria-pressed="false">切换</button>
           </div>
+        </div>
+        <div class="slide-mode-row">
+          <span>点画布自动锁鼠</span>
+          <div class="seg" role="group" aria-label="点画布自动锁鼠">
+            <button id="autoLockOn" type="button" aria-pressed="true">开</button>
+            <button id="autoLockOff" type="button" aria-pressed="false">关</button>
+          </div>
+        </div>
+        <div class="slide-mode-row">
+          <span>右键手势冲突</span>
+          <button id="btnShowGestureHelp" type="button" class="mini-btn">排查与设置</button>
         </div>
         <div class="slide-mode-row">
           <span>滑铲方式</span>
