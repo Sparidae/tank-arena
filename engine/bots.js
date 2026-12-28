@@ -25,8 +25,8 @@ function weaponScoreForDist(weaponId, d) {
       return d < 200 ? 100 : d < 310 ? 64 : 18;
     case 'r99':
       return d < 270 ? 96 : d < 380 ? 58 : 22;
-    case 'flatline':
-      return d >= 160 && d <= 560 ? 90 : 74;
+    case 'hemlok':
+      return d >= 220 && d <= 900 ? 92 : 76;
     case 'devotion':
       return d >= 140 && d <= 520 ? 92 : 66;
     case 'sentinel':
@@ -385,7 +385,7 @@ function decideArchetype(obs, mem, cfg) {
   const flags = obs.flags;
 
   const activeSlot = self.weapons[self.activeSlot];
-  const wCfg = WEAPONS[activeSlot.id] || WEAPONS.flatline;
+  const wCfg = WEAPONS[activeSlot.id] || WEAPONS.hemlok;
   const enemyDist = enemy
     ? dist(self.x, self.y, enemy.x, enemy.y)
     : mem.lastEnemy
@@ -525,8 +525,6 @@ function decideArchetype(obs, mem, cfg) {
 
     // Peacekeeper: wait briefly for choke at mid-range (210-390px) for tight pellet cluster
     const pkWaitChoke = wCfg.id === 'peacekeeper' && enemyDist > 210 && enemyDist < 390 && (self.choke || 0) < 0.48;
-    // Flatline: brief burst reset if bloom is high at long range (> 500px)
-    const flatlineReset = wCfg.id === 'flatline' && enemyDist > 500 && (self.bloomDeg || 0) > 3.1;
     // Devotion: once spinning up, hold fire smoothly even at wider aim tolerance
     const devoErr = wCfg.id === 'devotion' && (self.spin || 0) > 0.25 ? 0.19 : maxFireErr;
 
@@ -538,7 +536,6 @@ function decideArchetype(obs, mem, cfg) {
       hasDirectLos &&
       !domeBlocked &&
       !pkWaitChoke &&
-      !flatlineReset &&
       aimErr <= devoErr &&
       enemyDist <= wCfg.range * 1.02
     ) {

@@ -21,20 +21,20 @@ import {
 } from './geometry.js';
 
 export const DEFAULT_3V3_ROSTER = [
-  { team: 0, hero: 'wraith', weapons: ['r99', 'flatline'], botId: 'rusher', name: 'BLUE-1' },
-  { team: 0, hero: 'gibraltar', weapons: ['peacekeeper', 'flatline'], botId: 'tactical', name: 'BLUE-2' },
-  { team: 0, hero: 'bloodhound', weapons: ['flatline', 'r99'], botId: 'marksman', name: 'BLUE-3' },
-  { team: 1, hero: 'ash', weapons: ['flatline', 'r99'], botId: 'rusher', name: 'RED-1' },
+  { team: 0, hero: 'wraith', weapons: ['r99', 'hemlok'], botId: 'rusher', name: 'BLUE-1' },
+  { team: 0, hero: 'gibraltar', weapons: ['peacekeeper', 'hemlok'], botId: 'tactical', name: 'BLUE-2' },
+  { team: 0, hero: 'bloodhound', weapons: ['hemlok', 'r99'], botId: 'marksman', name: 'BLUE-3' },
+  { team: 1, hero: 'ash', weapons: ['hemlok', 'r99'], botId: 'rusher', name: 'RED-1' },
   { team: 1, hero: 'bangalore', weapons: ['devotion', 'r99'], botId: 'tactical', name: 'RED-2' },
-  { team: 1, hero: 'rampart', weapons: ['sentinel', 'flatline'], botId: 'marksman', name: 'RED-3' },
+  { team: 1, hero: 'rampart', weapons: ['sentinel', 'hemlok'], botId: 'marksman', name: 'RED-3' },
 ];
 
 const DEFAULT_RANGE_SIDE = [
-  { team: 0, hero: 'wraith', weapons: ['flatline', 'r99'], name: 'BLUE' },
+  { team: 0, hero: 'wraith', weapons: ['hemlok', 'r99'], name: 'BLUE' },
 ];
 
 function makeWeaponSlot(weaponId) {
-  const cfg = WEAPONS[weaponId] || WEAPONS.flatline;
+  const cfg = WEAPONS[weaponId] || WEAPONS.hemlok;
   return {
     id: cfg.id,
     ammo: cfg.magSize,
@@ -64,10 +64,10 @@ function makeStats() {
 function createTank(index, team, cfg, spawn, rules, flags) {
   const heroId = cfg.hero || cfg.heroId || (team === 0 ? 'wraith' : 'ash');
   const hero = HEROES[heroId] || HEROES.wraith;
-  let w0 = 'flatline';
+  let w0 = 'hemlok';
   let w1 = 'r99';
   if (Array.isArray(cfg.weapons) && cfg.weapons.length >= 1) {
-    w0 = cfg.weapons[0] || 'flatline';
+    w0 = cfg.weapons[0] || 'hemlok';
     w1 = cfg.weapons[1] || w0;
   } else if (typeof cfg.weapon === 'string') {
     w0 = cfg.weapon;
@@ -75,7 +75,7 @@ function createTank(index, team, cfg, spawn, rules, flags) {
   }
   const slot0 = makeWeaponSlot(w0);
   const slot1 = makeWeaponSlot(w1);
-  const wCfg0 = WEAPONS[slot0.id] || WEAPONS.flatline;
+  const wCfg0 = WEAPONS[slot0.id] || WEAPONS.hemlok;
 
   const maxShield = rules.vitals.maxShield;
   const maxHp = rules.vitals.maxHp;
@@ -132,6 +132,7 @@ function createTank(index, team, cfg, spawn, rules, flags) {
     activeSlot: 0,
     fireCdSec: 0,
     fireCd: 0,
+    burstRemaining: 0,
     firingTicks: 0,
     firing: false,
     reloadTicks: 0,
@@ -368,6 +369,7 @@ export function createMatch({
     gadgets: [],
     footprints: [],
     sounds: [],
+    hitAlerts: [],
     observationHistory: [],
     observedIds: tanks.map(() => new Map()),
     events: [],
@@ -522,6 +524,7 @@ function startReload(state, tank, slot, wCfg) {
     : (wCfg.reloadTicks ?? 45);
   tank.reloadTicks = ticks;
   tank.reloadTotalTicks = ticks;
+  tank.burstRemaining = 0;
   cancelAmpChannel(state, tank);
   tank.choke = 0;
   state.events.push({
@@ -539,6 +542,7 @@ function startReload(state, tank, slot, wCfg) {
 function resetWeaponDynamics(tank, wCfg) {
   tank.fireCdSec = 0;
   tank.fireCd = 0;
+  tank.burstRemaining = 0;
   tank.recoilStep = 0;
   tank.recoilResetTicks = 0;
   tank.recoilOffsetDeg = 0;
@@ -615,7 +619,7 @@ function stepTankActionsAndMovement(state, tank, act) {
   if (!flags.weaponSwitch) {
     if (tank.activeSlot !== 0) {
       tank.activeSlot = 0;
-      const w0 = WEAPONS[tank.weapons[0].id] || WEAPONS.flatline;
+      const w0 = WEAPONS[tank.weapons[0].id] || WEAPONS.hemlok;
       tank.swapTicks = 0;
       tank.swapTotalTicks = 0;
       tank.reloadTicks = 0;
@@ -625,7 +629,7 @@ function stepTankActionsAndMovement(state, tank, act) {
     }
   } else if ((action.weapon === 0 || action.weapon === 1) && action.weapon !== tank.activeSlot) {
     tank.activeSlot = action.weapon;
-    const wCfgSw = WEAPONS[tank.weapons[tank.activeSlot].id] || WEAPONS.flatline;
+    const wCfgSw = WEAPONS[tank.weapons[tank.activeSlot].id] || WEAPONS.hemlok;
     tank.swapTicks = wCfgSw.swapTicks ?? 12;
     tank.swapTotalTicks = tank.swapTicks;
     tank.reloadTicks = 0;
@@ -636,7 +640,7 @@ function stepTankActionsAndMovement(state, tank, act) {
   }
 
   const activeSlot = tank.weapons[tank.activeSlot];
-  const wCfg = WEAPONS[activeSlot.id] || WEAPONS.flatline;
+  const wCfg = WEAPONS[activeSlot.id] || WEAPONS.hemlok;
 
   // Turn rate: slower while actively firing (move.fireTurnRadPerSec), faster otherwise
   const isFiringTurn =
@@ -679,6 +683,7 @@ function stepTankActionsAndMovement(state, tank, act) {
         const totalTicks = Math.max(1, Math.round(baseTicks * scale));
         tank.heal = { kind: reqHeal, ticksLeft: totalTicks, totalTicks };
         tank.healProgress = 0;
+        tank.burstRemaining = 0;
         tank.reloadTicks = 0;
         tank.reloadTotalTicks = 0;
         cancelAmpChannel(state, tank);
@@ -843,29 +848,61 @@ function stepTankActionsAndMovement(state, tank, act) {
     tank.currentRpm = wCfg.rpm ?? 600;
   }
 
-  // Float-time fire accumulator (retain fractional intervals, e.g. 1080 RPM R-99 & 300->900 RPM Devotion)
+  // Float-time fire accumulator + discrete 30 Hz burst sequencer (e.g. Hemlok 3-round burst)
   tank.firing = false;
-  if (wantsFire && canFire) {
-    if (activeSlot.ammo <= 0) {
+  if (wCfg.burstCount > 1) {
+    if (!canFire || activeSlot.ammo <= 0) {
+      tank.burstRemaining = 0;
+    }
+    if (canFire && activeSlot.ammo <= 0 && wantsFire) {
       startReload(state, tank, activeSlot, wCfg);
       if (tank.fireCdSec < 0) tank.fireCdSec = 0;
-    } else {
-      if (tank.fireCdSec < -dt) tank.fireCdSec = 0;
-      while (tank.fireCdSec <= 1e-6 && activeSlot.ammo > 0) {
+    } else if (canFire && activeSlot.ammo > 0 && (wantsFire || tank.burstRemaining > 0)) {
+      if (tank.fireCdSec <= 1e-6) {
+        if (tank.burstRemaining <= 0) {
+          tank.burstRemaining = wCfg.burstCount;
+        }
         fireWeapon(state, tank, activeSlot, wCfg);
-        const intervalSec = 60 / Math.max(1, tank.currentRpm);
-        tank.fireCdSec += intervalSec;
+        tank.burstRemaining = Math.max(0, tank.burstRemaining - 1);
+        if (activeSlot.ammo <= 0) {
+          tank.burstRemaining = 0;
+          tank.fireCdSec = 0;
+        } else {
+          const nextTicks = tank.burstRemaining > 0
+            ? (wCfg.burstIntervalTicks ?? 2)
+            : (wCfg.burstDelayTicks ?? 8);
+          tank.fireCdSec = nextTicks * dt;
+        }
       }
+    } else if (tank.fireCdSec < 0) {
+      tank.fireCdSec = 0;
     }
-  } else if (tank.fireCdSec < 0) {
-    tank.fireCdSec = 0;
+  } else {
+    tank.burstRemaining = 0;
+    if (wantsFire && canFire) {
+      if (activeSlot.ammo <= 0) {
+        startReload(state, tank, activeSlot, wCfg);
+        if (tank.fireCdSec < 0) tank.fireCdSec = 0;
+      } else {
+        if (tank.fireCdSec < -dt) tank.fireCdSec = 0;
+        while (tank.fireCdSec <= 1e-6 && activeSlot.ammo > 0) {
+          fireWeapon(state, tank, activeSlot, wCfg);
+          const intervalSec = 60 / Math.max(1, tank.currentRpm);
+          tank.fireCdSec += intervalSec;
+        }
+      }
+    } else if (tank.fireCdSec < 0) {
+      tank.fireCdSec = 0;
+    }
   }
-  tank.fireCd = tank.fireCdSec > 1e-6 ? Math.ceil(tank.fireCdSec / dt) : 0;
+  tank.fireCd = tank.fireCdSec > 1e-6 ? Math.ceil(tank.fireCdSec / dt - 1e-6) : 0;
 
-  // Recoil & dynamic bloom recovery when not firing (avoid decaying between cyclic full-auto shots)
+  // Recoil & dynamic bloom recovery when not firing (avoid decaying between cyclic shots or mid-burst)
   if (!tank.firing) {
     tank.recoilResetTicks++;
-    const holdingAuto = wantsFire && canFire && activeSlot.ammo > 0;
+    const holdingAuto = wCfg.burstCount > 1
+      ? (tank.burstRemaining > 0 && canFire && activeSlot.ammo > 0)
+      : (wantsFire && canFire && activeSlot.ammo > 0);
     if (!holdingAuto || tank.recoilResetTicks >= 6) {
       const bloomDecay = wCfg.bloomDecayDegPerSec ?? 12;
       tank.bloomDeg = Math.max(0, tank.bloomDeg - bloomDecay * dt);
@@ -1454,7 +1491,9 @@ function activateHeroTactical(state, tank, hero) {
 function fireWeapon(state, tank, slot, wCfg) {
   slot.ammo = Math.max(0, slot.ammo - 1);
   const dt = state.rules.dt;
-  const intervalTicks = Math.max(1, Math.round((60 / Math.max(1, tank.currentRpm)) / dt));
+  const intervalTicks = wCfg.burstCount > 1
+    ? (wCfg.burstIntervalTicks ?? 2)
+    : Math.max(1, Math.round((60 / Math.max(1, tank.currentRpm)) / dt));
   tank.firingTicks = Math.min(intervalTicks + 3, 9);
   tank.firing = true;
   state.stats[tank.team].shotsFired++;
@@ -1599,7 +1638,13 @@ function triggerBangaloreDoubleTime(state, tank) {
 
 function applyBulletDamage(state, bullet, target, hitX, hitY, totalDist) {
   let mult = 1.0;
-  if (totalDist > bullet.falloffStart && bullet.maxRange > bullet.falloffStart) {
+  if (
+    Number.isFinite(bullet.falloffStart) &&
+    Number.isFinite(bullet.maxRange) &&
+    bullet.falloffMinMult < 1.0 &&
+    totalDist > bullet.falloffStart &&
+    bullet.maxRange > bullet.falloffStart
+  ) {
     const frac = clamp((totalDist - bullet.falloffStart) / (bullet.maxRange - bullet.falloffStart), 0, 1);
     mult = 1.0 + (bullet.falloffMinMult - 1.0) * frac;
   }
@@ -1672,6 +1717,39 @@ function applyBulletDamage(state, bullet, target, hitX, hitY, totalDist) {
     amped: bullet.amped,
   });
 
+  // Squad-shared quantized incoming-hit alert (fixed world sector, no shooter position/distance)
+  const alertDur = state.rules.vision.hitAlertDurationTicks ?? 24;
+  const sectorRad = ((state.rules.vision.hitAlertSectorDeg ?? 30) * Math.PI) / 180;
+  const rawIncoming = Math.atan2(-bullet.vy, -bullet.vx);
+  const alertDir = wrapAngle(Math.round(rawIncoming / sectorRad) * sectorRad);
+  const roundedApplied = Math.round(totalApplied);
+  let mergedAlert = null;
+  for (let ai = state.hitAlerts.length - 1; ai >= 0; ai--) {
+    const a = state.hitAlerts[ai];
+    if (
+      a.team === target.team &&
+      a.victimIndex === target.index &&
+      a.weaponId === bullet.weaponId &&
+      a.dirAngle === alertDir &&
+      a.ticksLeft === alertDur
+    ) {
+      mergedAlert = a;
+      break;
+    }
+  }
+  if (mergedAlert) {
+    mergedAlert.damage += roundedApplied;
+  } else {
+    state.hitAlerts.push({
+      team: target.team,
+      victimIndex: target.index,
+      dirAngle: alertDir,
+      weaponId: bullet.weaponId,
+      damage: roundedApplied,
+      ticksLeft: alertDur,
+    });
+  }
+
   triggerBangaloreDoubleTime(state, target);
 
   if (target.hp <= 0 && target.alive) {
@@ -1699,7 +1777,13 @@ function applyBulletDamage(state, bullet, target, hitX, hitY, totalDist) {
 
 function applyBulletDamageToTarget(state, bullet, target, hitX, hitY, totalDist) {
   let mult = 1.0;
-  if (totalDist > bullet.falloffStart && bullet.maxRange > bullet.falloffStart) {
+  if (
+    Number.isFinite(bullet.falloffStart) &&
+    Number.isFinite(bullet.maxRange) &&
+    bullet.falloffMinMult < 1.0 &&
+    totalDist > bullet.falloffStart &&
+    bullet.maxRange > bullet.falloffStart
+  ) {
     const frac = clamp((totalDist - bullet.falloffStart) / (bullet.maxRange - bullet.falloffStart), 0, 1);
     mult = 1.0 + (bullet.falloffMinMult - 1.0) * frac;
   }
@@ -2202,6 +2286,14 @@ function stepGadgetsAndFields(state) {
       state.sounds.splice(i, 1);
     }
   }
+
+  // Squad hit alerts aging
+  for (let i = state.hitAlerts.length - 1; i >= 0; i--) {
+    state.hitAlerts[i].ticksLeft--;
+    if (state.hitAlerts[i].ticksLeft <= 0) {
+      state.hitAlerts.splice(i, 1);
+    }
+  }
 }
 
 function stepRing(state) {
@@ -2444,6 +2536,7 @@ function serializeSelf(t) {
     activeSlot: t.activeSlot,
     fireCdSec: t.fireCdSec,
     fireCd: t.fireCd,
+    burstRemaining: t.burstRemaining,
     reloadTicks: t.reloadTicks,
     swapTicks: t.swapTicks,
     recoilStep: t.recoilStep,
@@ -2641,6 +2734,20 @@ function captureSight(state, self) {
     }
   }
 
+  // Squad-shared incoming-hit alerts
+  const hitAlerts = [];
+  for (let i = 0; i < state.hitAlerts.length; i++) {
+    const h = state.hitAlerts[i];
+    if (h.team !== myTeam) continue;
+    hitAlerts.push({
+      victimIndex: h.victimIndex,
+      dirAngle: h.dirAngle,
+      weaponId: h.weaponId,
+      damage: h.damage,
+      ticksLeft: h.ticksLeft,
+    });
+  }
+
   // Footprints (Bloodhound passive or non-fog)
   const footprints = [];
   const canTrack = !fog || (state.flags.heroes && self.heroId === 'bloodhound');
@@ -2687,7 +2794,7 @@ function captureSight(state, self) {
     }
   }
 
-  return { tick: state.tick, barriers, enemies, bullets, fields, gadgets, sounds, footprints, targets };
+  return { tick: state.tick, barriers, enemies, bullets, fields, gadgets, sounds, hitAlerts, footprints, targets };
 }
 
 export function observe(state, tankIndex = 0) {
@@ -2741,6 +2848,7 @@ export function observe(state, tankIndex = 0) {
     fields: state.fields.filter(friendly).map(serializeField).concat(sight?.fields ?? []).map(withObservedId),
     gadgets: state.gadgets.filter(friendly).map(serializeGadget).concat(sight?.gadgets ?? []).map(withObservedId),
     sounds: sight?.sounds ?? [],
+    hitAlerts: sight?.hitAlerts ?? [],
     footprints: sight?.footprints ?? [],
     flags: { ...state.flags },
   };

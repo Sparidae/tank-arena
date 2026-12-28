@@ -54,10 +54,10 @@ const HERO_ROLES = {
 };
 
 const WEAPON_PERKS = {
-  flatline: { perk: '重弹横控', mech: '确定性横摆后坐力' },
+  hemlok: { perk: '三连发', mech: '3连发点射 · 组内2步 / 组间8步' },
   r99: { perk: '极速融甲', mech: '1080 RPM 极速爆发' },
   peacekeeper: { perk: '收束器', mech: '收束器 11.5°→2.2°' },
-  sentinel: { perk: '小电充能', mech: '小电充能 120s · 15s/发 · 充能换弹' },
+  sentinel: { perk: '小电充能', mech: '无限射程 · 小电充能 120s · 15s/发' },
   devotion: { perk: '蓄力满转', mech: '1.5s 蓄力 300→900 RPM' },
 };
 
@@ -214,7 +214,7 @@ const app = {
   flags: { ...DEFAULT_FLAGS },
   rangePlayer: {
     hero: HERO_LIST[0]?.id || 'wraith',
-    weapon: 'flatline',
+    weapon: 'hemlok',
   },
   // 3v3 Arenas default rosters (0..2 Blue team, 3..5 Red team)
   arenaHumanIndex: null, // null | 0..5 (at most 1 human-controlled tank in 3v3)
@@ -222,8 +222,8 @@ const app = {
   squads: [
     { team: 0, hero: 'wraith', weapon: 'r99', botId: 'rusher' },
     { team: 0, hero: 'gibraltar', weapon: 'peacekeeper', botId: 'tactical' },
-    { team: 0, hero: 'bloodhound', weapon: 'flatline', botId: 'marksman' },
-    { team: 1, hero: 'ash', weapon: 'flatline', botId: 'rusher' },
+    { team: 0, hero: 'bloodhound', weapon: 'hemlok', botId: 'marksman' },
+    { team: 1, hero: 'ash', weapon: 'hemlok', botId: 'rusher' },
     { team: 1, hero: 'bangalore', weapon: 'devotion', botId: 'tactical' },
     { team: 1, hero: 'rampart', weapon: 'sentinel', botId: 'marksman' },
   ],
@@ -311,7 +311,7 @@ function getTankWeaponInfo(tank, slotIndex = 0) {
     return { id: entry, def, ammo: ammoArr[slotIndex] ?? def.magSize, mag: def.magSize };
   }
   if (entry && typeof entry === 'object') {
-    const id = entry.id || entry.weaponId || 'flatline';
+    const id = entry.id || entry.weaponId || 'hemlok';
     const def = WEAPONS[id] || WEAPON_LIST[0];
     return { id, def, ammo: entry.ammo ?? def.magSize, mag: entry.magSize ?? def.magSize };
   }
@@ -369,7 +369,7 @@ function syncHeroTrigger(btn, imgEl, nameEl, heroId) {
   btn.dataset.hero = h.id;
   btn.style.setProperty('--hero-color', h.color);
   btn.style.setProperty('--hero-deep', deep);
-  const src = `./preview-30/portraits/${h.id}.svg`;
+  const src = `./preview-30/portraits/${h.id}.png`;
   if (imgEl.getAttribute('src') !== src) imgEl.setAttribute('src', src);
   imgEl.alt = h.name;
   setText(nameEl, h.name);
@@ -380,7 +380,7 @@ function syncWeaponTrigger(btn, imgEl, nameEl, weaponId) {
   if (!w) return;
   btn.dataset.weapon = w.id;
   btn.style.setProperty('--wep-color', w.color || '#38bdf8');
-  const src = `./assets/weapons/${w.id}.svg`;
+  const src = `./assets/weapons/${w.id}.png`;
   if (imgEl.getAttribute('src') !== src) imgEl.setAttribute('src', src);
   imgEl.alt = w.shortName || w.name;
   setText(nameEl, w.shortName || w.name);
@@ -398,11 +398,17 @@ function updateRangeWeaponStats() {
   let dmgStr = String(w.damage);
   if ((w.pellets ?? 1) > 1) {
     dmgStr = `${w.pellets}×${w.damage} (${w.pellets * w.damage})`;
+  } else if ((w.burstCount ?? 1) > 1) {
+    dmgStr = `${w.damage} × ${w.burstCount} (${w.damage * w.burstCount})`;
   } else if (w.ampedDamage) {
     dmgStr = `${w.damage} (增幅 ${w.ampedDamage})`;
   }
 
-  const rpmStr = w.rpmMin && w.rpmMax ? `${w.rpmMin}→${w.rpmMax} RPM` : `${w.rpm} RPM`;
+  const rpmStr = w.rpmMin && w.rpmMax
+    ? `${w.rpmMin}→${w.rpmMax} RPM`
+    : (w.burstCount ?? 1) > 1
+      ? `${w.burstCount}连发 · ${w.rpm} RPM`
+      : `${w.rpm} RPM`;
   const velStr = `${w.bulletSpeed} px/s`;
   const tacSec = +(w.reloadTicks * dt).toFixed(3);
   const empSec = +(w.emptyReloadTicks * dt).toFixed(3);
@@ -552,19 +558,33 @@ function weaponDetails(w) {
   const sec = detailSeconds;
   const {move, vision} = RULES;
   const pct = mult => Math.round(mult * 100) + '%';
-  const rpm = w.rpmMin ? `${w.rpmMin}→${w.rpmMax}` : w.rpm;
+  const isBurst = (w.burstCount ?? 1) > 1;
+  const rpm = w.rpmMin ? `${w.rpmMin}→${w.rpmMax}` : isBurst ? `${w.burstCount}连发 · ${w.rpm}` : w.rpm;
   const damage = w.pellets > 1 ? `${w.pellets}×${w.damage} = ${w.pellets * w.damage}`
+    : isBurst ? `${w.damage}×${w.burstCount} = ${w.damage * w.burstCount}`
     : w.ampedDamage ? `${w.damage}→${w.ampedDamage}` : w.damage;
+  const hasFalloff = Number.isFinite(w.falloffStart) && Number.isFinite(w.range) && (w.falloffMinMult ?? 1) < 1;
   const minDamage = n => Math.round(n * w.falloffMinMult * 10) / 10;
   const floor = w.ampedDamage ? `${minDamage(w.damage)} / ${minDamage(w.ampedDamage)}` : minDamage(w.damage);
   const shotInterval = rate => +(60000 / rate).toFixed(1);
-  const interval = w.rpmMin ? `${shotInterval(w.rpmMin)}→${shotInterval(w.rpmMax)}` : shotInterval(w.rpm);
+  const interval = isBurst
+    ? `${+(w.burstIntervalTicks * RULES.dt * 1000).toFixed(1)} ms 组内 / ${+(w.burstDelayTicks * RULES.dt * 1000).toFixed(1)} ms 组间`
+    : w.rpmMin ? `${shotInterval(w.rpmMin)}→${shotInterval(w.rpmMax)} ms` : `${shotInterval(w.rpm)} ms`;
+  const rangeStr = Number.isFinite(w.range) ? `${w.range} px` : '无限';
+  const falloffNote = hasFalloff
+    ? `飞行 ${w.falloffStart} px 后线性衰减，射程末端保留 ${pct(w.falloffMinMult)} 伤害，每颗 ${floor} 点${w.ampedDamage ? '（普通 / 增幅）' : ''}。`
+    : w.pellets > 1
+      ? '无距离伤害衰减，由 9 颗弹丸散布角随距离自然衰减。'
+      : '无距离伤害衰减。';
   const speed = +(move.walkSpeed * w.fireMoveMult).toFixed(2);
   const bloom = w.bloomPerShotDeg;
   const pat = w.recoilPatternDeg;
-  const fireWindow = rate => Math.min(Math.round(60 * RULES.tickRate / rate) + 3, 9);
+  const fireWindow = rate => Math.min((isBurst ? w.burstIntervalTicks : Math.round(60 * RULES.tickRate / rate)) + 3, 9);
   let special = '';
-  if (w.id === 'peacekeeper') {
+  if (isBurst) {
+    const cycleTicks = w.burstIntervalTicks * (w.burstCount - 1) + w.burstDelayTicks;
+    special = `点按一次自动打出 ${w.burstCount} 发（组内间隔 ${w.burstIntervalTicks} 步 / ${sec(w.burstIntervalTicks)}），组间停顿 ${w.burstDelayTicks} 步 / ${sec(w.burstDelayTicks)}，整轮 ${cycleTicks} 步（${sec(cycleTicks)}）。按住可自动续轮，打药、换弹、相位或空仓会中断。`;
+  } else if (w.id === 'peacekeeper') {
     special = `有弹且射击冷却结束时，停止奔跑可在 ${w.chokeChargeSec} s 内收束，半角 ±${w.spreadHalfDeg}° → ±${w.chokeMinHalfDeg}°。奔跑、打药或相位中，满收束在 ${w.chokeDecaySec} s 内消退。开枪或换弹立即清空。弹丸角度为半角 × ${w.pelletOffsets.join(' / ')}，再独立叠加基础散布。`;
   } else if (w.id === 'sentinel') {
     special = `${detailKey('chargeWeapon')} 引导 ${sec(w.ampChargeTicks)}，完成消耗 ${w.ampCellCost} 小电${w.ampReloadsMag ? '并补满弹匣' : ''}，伤害升至 ${w.ampedDamage}。持续 ${sec(w.ampDurationTicks)}，每发额外扣 ${sec(w.ampDrainPerShotTicks)}。空仓也能充能，可打断换弹。充能时移速为步行的 ${pct(move.healMult)}，开火、换弹、治疗、施放技能或按 ${detailKey('cancelHeal')} 取消。`;
@@ -573,19 +593,19 @@ function weaponDetails(w) {
   }
   return `
     <dl class="detail-values">
-      <div><dt>${w.pellets > 1 ? '弹丸 × 伤害' : w.ampedDamage ? '伤害 / 增幅' : '单发伤害'}</dt><dd>${damage}</dd></div>
+      <div><dt>${w.pellets > 1 ? '弹丸 × 伤害' : isBurst ? '单轮伤害' : w.ampedDamage ? '伤害 / 增幅' : '单发伤害'}</dt><dd>${damage}</dd></div>
       <div><dt>射速</dt><dd>${rpm} RPM</dd></div>
       <div><dt>弹匣</dt><dd>${w.magSize} 发</dd></div>
     </dl>
     ${special ? `<h4>${WEAPON_PERKS[w.id].perk}</h4><p>${special}</p>` : ''}
     <h4>弹道与衰减</h4>
     <dl class="detail-pairs">
-      <dt>射程</dt><dd>${w.range} px</dd>
+      <dt>射程</dt><dd>${rangeStr}</dd>
       <dt>弹速</dt><dd>${w.bulletSpeed} px/s</dd>
-      <dt>射击间隔</dt><dd>${interval} ms</dd>
+      <dt>射击间隔</dt><dd>${interval}</dd>
       <dt>枪声范围</dt><dd>${vision.soundFireRange} px</dd>
     </dl>
-    <p>飞行 ${w.falloffStart} px 后线性衰减，射程末端保留 ${pct(w.falloffMinMult)} 伤害，每颗 ${floor} 点${w.ampedDamage ? '（普通 / 增幅）' : ''}。</p>
+    <p>${falloffNote}</p>
     <h4>操控与装填</h4>
     <dl class="detail-pairs">
       <dt>换弹</dt><dd>${sec(w.reloadTicks)}</dd>
@@ -619,7 +639,7 @@ function showDetail(button, touch = false) {
   const hero = HEROES[button.dataset.hero];
   const item = hero || WEAPONS[button.dataset.weapon];
   const rect = button.getBoundingClientRect();
-  const image = hero ? `./preview-30/portraits/${item.id}.svg` : `./assets/weapons/${item.id}.svg`;
+  const image = hero ? `./preview-30/portraits/${item.id}.png` : `./assets/weapons/${item.id}.png`;
   const label = hero ? `${HERO_ROLES[item.id]} · ${item.title}` : `${item.role} · ${WEAPON_PERKS[item.id].perk}`;
   detailAnchor = button;
   itemDetails.style.setProperty('--accent', item.color);
@@ -700,13 +720,13 @@ function renderArenaBoard() {
         <div class="slot-heroes">
           ${HERO_LIST.map(h => `
             <button type="button" data-hero="${h.id}" aria-pressed="${slot.hero === h.id}" aria-label="${label} 号英雄 ${h.name}" style="--accent:${h.color};--deep:${h.palette[0]}">
-              <img src="./preview-30/portraits/${h.id}.svg" alt="${h.name}">
+              <img src="./preview-30/portraits/${h.id}.png" alt="${h.name}">
             </button>`).join('')}
         </div>
         <div class="slot-weapons">
           ${WEAPON_LIST.map(w => `
             <button type="button" data-weapon="${w.id}" aria-pressed="${slot.weapon === w.id}" aria-label="${label} 号武器 ${w.name}">
-              <img src="./assets/weapons/${w.id}.svg" alt=""><span>${w.name}</span>
+              <img src="./assets/weapons/${w.id}.png" alt=""><span>${w.name}</span>
             </button>`).join('')}
         </div>
       </section>`;
@@ -740,7 +760,7 @@ function renderLoadoutModal() {
     card.innerHTML = `
       <div class="legend-card-art">
         <span class="legend-role">${role}</span>
-        <img class="legend-portrait" src="./preview-30/portraits/${h.id}.svg" alt="${h.name}">
+        <img class="legend-portrait" src="./preview-30/portraits/${h.id}.png" alt="${h.name}">
       </div>
       <div class="legend-name"><span>${h.name}</span></div>
     `;
@@ -762,13 +782,17 @@ function renderLoadoutModal() {
     card.className = `weapon-card${activeCfg.weapon === w.id ? ' active' : ''}`;
     card.dataset.weapon = w.id;
     card.style.setProperty('--wep-color', w.color || '#38bdf8');
-    const dmgTxt = (w.pellets ?? 1) > 1 ? `${w.pellets}×${w.damage}伤` : `${w.damage}伤`;
-    const rpmTxt = w.rpmMin && w.rpmMax ? `${w.rpmMin}-${w.rpmMax}RPM` : `${w.rpm}RPM`;
+    const dmgTxt = (w.pellets ?? 1) > 1 ? `${w.pellets}×${w.damage}伤`
+      : (w.burstCount ?? 1) > 1 ? `${w.damage}×${w.burstCount}伤`
+      : `${w.damage}伤`;
+    const rpmTxt = w.rpmMin && w.rpmMax ? `${w.rpmMin}-${w.rpmMax}RPM`
+      : (w.burstCount ?? 1) > 1 ? `${w.burstCount}连发·${w.rpm}RPM`
+      : `${w.rpm}RPM`;
     const perkTxt = WEAPON_PERKS[w.id]?.perk || '';
     card.innerHTML = `
       <div class="weapon-card-inner">
         <div class="weapon-art">
-          <img class="weapon-icon" src="./assets/weapons/${w.id}.svg" alt="${w.shortName || w.name}">
+          <img class="weapon-icon" src="./assets/weapons/${w.id}.png" alt="${w.shortName || w.name}">
         </div>
         <div class="weapon-card-head">
           <span class="weapon-name">${w.shortName || w.name}</span>

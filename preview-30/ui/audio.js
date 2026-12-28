@@ -81,6 +81,7 @@ const SFX_NAMES = [...PRIORITY_SFX_NAMES, ...SECONDARY_SFX_NAMES];
 const SFX_BASE_URL = './assets/sfx/';
 
 const WEAPON_SFX = {
+  hemlok: null,
   flatline: 'ar',
   r99: 'smg',
   peacekeeper: 'shotgun',
@@ -96,6 +97,7 @@ const WEAPON_SFX = {
 };
 
 const WEAPON_RELOAD_SFX = {
+  hemlok: null,
   flatline: 'reload-flatline',
   r99: 'reload-r99',
   peacekeeper: 'reload-peacekeeper',
@@ -984,10 +986,11 @@ export function createAudio() {
   // ---- Event-level handlers ----
 
   function playShot(ac, ev, isSquad, prevFocusChoke = 0, tick = 0) {
-    const weapon = ev.weaponId ?? ev.weapon ?? 'flatline';
+    const weapon = ev.weaponId ?? ev.weapon ?? 'hemlok';
     const ownerKey = ev.ownerIndex ?? ev.tankIndex ?? ev.side ?? 0;
 
-    let sampleName = WEAPON_SFX[weapon] ?? 'ar';
+    let sampleName = Object.hasOwn(WEAPON_SFX, weapon) ? WEAPON_SFX[weapon] : 'ar';
+    if (!sampleName) return;
     if ((weapon === 'sentinel' || weapon === 'sniper') && ev.amped) {
       sampleName = 'sentinel-amp';
     } else if (weapon === 'peacekeeper') {
@@ -1037,8 +1040,9 @@ export function createAudio() {
     stopSmgLoop(tankIdx, true, ac);
     stopDevoLoop(tankIdx, ac);
     if (!canPlay(`reload_${tankIdx}`, 0.18, ac)) return;
-    const weapon = ev.weaponId ?? ev.weapon ?? 'flatline';
-    const sampleName = WEAPON_RELOAD_SFX[weapon] ?? 'reload';
+    const weapon = ev.weaponId ?? ev.weapon ?? 'hemlok';
+    const sampleName = Object.hasOwn(WEAPON_RELOAD_SFX, weapon) ? WEAPON_RELOAD_SFX[weapon] : 'reload';
+    if (!sampleName) return;
     const gain = isSquad && tankIdx !== 0 ? 0.38 : 1.0;
     trigger(ac, sampleName, { gain, trackKey: `reload_${tankIdx}`, fallbackName: 'reload' });
   }

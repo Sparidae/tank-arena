@@ -81,6 +81,8 @@ export const DEFAULT_RULES = deepFreeze({
     soundSlideRange: 290,
     soundHealRange: 190,
     soundDurationTicks: 27,
+    hitAlertDurationTicks: 24,
+    hitAlertSectorDeg: 30,
   },
   ring: {
     phases: [

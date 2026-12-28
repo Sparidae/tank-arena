@@ -43,7 +43,7 @@ const FALLBACK_HERO = {
   accent: '#cbd5e1',
   palette: ['#334155', '#475569', '#64748b', '#94a3b8', '#cbd5e1'],
 };
-const FALLBACK_WEAPON = { id: 'flatline', shortName: '平行步枪', color: '#38bdf8', baseSpreadDeg: 0.8, spreadDeg: 1.5, tracerLen: 26 };
+const FALLBACK_WEAPON = { id: 'hemlok', shortName: '赫姆洛克', color: '#38bdf8', baseSpreadDeg: 0.25, spreadDeg: 0.5, tracerLen: 28 };
 
 function rect(c, x, y, w, h, color) {
   c.fillStyle = color;
@@ -56,7 +56,7 @@ function getHero(tank) {
 }
 
 function getWeaponId(tank) {
-  if (!tank) return 'flatline';
+  if (!tank) return 'hemlok';
   if (typeof tank.activeWeapon === 'string') return tank.activeWeapon;
   if (Array.isArray(tank.weapons)) {
     const idx = tank.weaponSlot ?? tank.activeSlot ?? 0;
@@ -64,7 +64,7 @@ function getWeaponId(tank) {
     if (typeof entry === 'string') return entry;
     if (entry && typeof entry.id === 'string') return entry.id;
   }
-  return tank.weaponId ?? 'flatline';
+  return tank.weaponId ?? 'hemlok';
 }
 
 function getWeapon(id) {
