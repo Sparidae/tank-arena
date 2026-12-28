@@ -46,16 +46,20 @@
       </div>
 
       <div class="match-center" id="matchCenter">
+        <button type="button" class="match-rank-btn blue" id="matchRankBlue" title="蓝队段位 · 点击配置阵容" aria-label="蓝队段位">
+          <img id="matchRankBlueImg" src="./assets/ranks/gold.png" alt="黄金">
+        </button>
         <div class="score-row">
           <b class="score-val blue" id="scoreBlue">0</b>
           <b class="clock-val" id="matchClock">02:30</b>
           <b class="score-val red" id="scoreRed">0</b>
         </div>
         <div class="center-meta">
-          <span class="alive-count blue" id="aliveBlue">3</span>
           <span class="ring-badge" id="ringBadge">R1</span>
-          <span class="alive-count red" id="aliveRed">3</span>
         </div>
+        <button type="button" class="match-rank-btn red" id="matchRankRed" title="红队段位 · 点击配置阵容" aria-label="红队段位">
+          <img id="matchRankRedImg" src="./assets/ranks/gold.png" alt="黄金">
+        </button>
         <div class="transport-bar" id="arenaTransport" hidden>
           <button id="btnPlay" type="button" class="transport-primary" title="开始 / 暂停 (Space)">
             <svg><use href="#i-pause"/></svg>
@@ -84,7 +88,7 @@
       </div>
 
       <div class="stage-actions" aria-label="全屏控制">
-        <button id="btnFullscreen" type="button" class="mini-btn accent-btn" aria-pressed="false" title="全屏并独占键盘快捷键（防 Ctrl+W / Ctrl+R）与鼠标">
+        <button id="btnFullscreen" type="button" class="mini-btn accent-btn" aria-pressed="false" title="全屏模式（同时锁定鼠标与游戏快捷键）">
           <svg><use href="#i-fs"/></svg><span>全屏</span>
         </button>
       </div>
@@ -158,6 +162,14 @@
 
       <div class="arena-wrap" id="arenaWrap">
         <canvas id="arena"></canvas>
+
+        <!-- Prominent Pointer Lock Active Frame Badge -->
+        <div class="pointer-lock-badge" id="pointerLockBadge" hidden aria-live="polite">
+          <svg aria-hidden="true"><use href="#i-lock"/></svg>
+          <strong>已锁定鼠标</strong>
+          <span class="plb-sep">·</span>
+          <span>按 <kbd>Esc</kbd> 退出</span>
+        </div>
 
         <!-- Auto-detected Right-Click Gesture Conflict Helper -->
         <div class="gesture-banner" id="gestureHint" hidden role="status" aria-live="polite">
@@ -245,7 +257,7 @@
                 <span id="statRedKo">击倒 0</span>
               </div>
             </div>
-            <button id="btnRematch" type="button" class="rematch-btn">再来一局</button>
+            <div class="next-round-note" id="nextRoundNote">2 秒后自动开始下一局</div>
           </div>
         </div>
       </div>
@@ -281,15 +293,15 @@
           </div>
         </div>
         <div class="slide-mode-row">
-          <span>点画布自动锁鼠</span>
-          <div class="seg" role="group" aria-label="点画布自动锁鼠">
+          <span>锁定鼠标</span>
+          <div class="seg" role="group" aria-label="锁定鼠标">
             <button id="autoLockOn" type="button" aria-pressed="true">开</button>
             <button id="autoLockOff" type="button" aria-pressed="false">关</button>
           </div>
         </div>
         <div class="slide-mode-row">
-          <span>右键手势冲突</span>
-          <button id="btnShowGestureHelp" type="button" class="mini-btn">排查与设置</button>
+          <span>右键手势</span>
+          <button id="btnShowGestureHelp" type="button" class="mini-btn">设置指引</button>
         </div>
         <div class="slide-mode-row">
           <span>滑铲方式</span>

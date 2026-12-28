@@ -702,8 +702,9 @@ export function createRenderer(canvas) {
 
   function syncViewport(mapW, mapH) {
     const rectBounds = canvas.getBoundingClientRect();
-    const cssW = Math.max(1, rectBounds.width || canvas.clientWidth || 960);
-    const cssH = Math.max(1, rectBounds.height || canvas.clientHeight || 540);
+    if (rectBounds.width < 2 || rectBounds.height < 2) return false;
+    const cssW = rectBounds.width;
+    const cssH = rectBounds.height;
     const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
     const targetW = Math.round(cssW * dpr);
     const targetH = Math.round(cssH * dpr);
@@ -730,6 +731,7 @@ export function createRenderer(canvas) {
     view.cssW = cssW;
     view.cssH = cssH;
     view.dpr = dpr;
+    return true;
   }
 
   function screenToWorld(clientX, clientY) {
@@ -3252,7 +3254,7 @@ export function createRenderer(canvas) {
 
     const mapW = state.map.width || 2400;
     const mapH = state.map.height || 1440;
-    syncViewport(mapW, mapH);
+    if (!syncViewport(mapW, mapH)) return;
 
     const viewMode = opts.viewMode ?? 'god';
     const showFov = opts.showFov !== false;
@@ -3285,7 +3287,8 @@ export function createRenderer(canvas) {
 
     // Layer 1 + 3 + 4: Pre-rendered S2 2px pixel-art terrain (dock frame + deck tiles + markings + low covers + high walls)
     if (ground) {
-      ctx.imageSmoothingEnabled = !!state.map.floors;
+      // Smooth downscale on small screens to eliminate nearest-neighbor moire/shimmer
+      ctx.imageSmoothingEnabled = !!state.map.floors || (view.scale * view.dpr < 0.85);
       ctx.drawImage(ground, -PAD, -PAD, ground.width * 2, ground.height * 2);
       ctx.imageSmoothingEnabled = false;
     } else {
@@ -3398,10 +3401,11 @@ export function createRenderer(canvas) {
       ctx.textBaseline = 'middle';
       const width = Math.ceil(ctx.measureText(label).width) + 26;
       const x = Math.round((view.cssW - width) / 2);
-      rect(ctx, x, 10, width, 28, '#101b27eb');
-      rect(ctx, x, 10, 3, 28, glass ? '#76eaff' : '#ffd05b');
+      const y = opts.pointerLocked ? 40 : 10;
+      rect(ctx, x, y, width, 28, '#101b27eb');
+      rect(ctx, x, y, 3, 28, glass ? '#76eaff' : '#ffd05b');
       ctx.fillStyle = '#f6f9fb';
-      ctx.fillText(label, view.cssW / 2, 24);
+      ctx.fillText(label, view.cssW / 2, y + 14);
       ctx.restore();
     }
   }

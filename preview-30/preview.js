@@ -73,7 +73,7 @@ const KEYBIND_SPEC = [
   { id: 'down', label: '下移', def: 'KeyS' },
   { id: 'left', label: '左移', def: 'KeyA' },
   { id: 'right', label: '右移', def: 'KeyD' },
-  { id: 'ads', label: '键盘开镜', def: 'ShiftLeft' },
+  { id: 'ads', label: '开镜键', def: 'ShiftLeft' },
   { id: 'crouch', label: '滑铲', def: 'ControlLeft' },
   { id: 'jump', label: '跳跃 / 艾许冲刺', def: 'Space' },
   { id: 'tactical', label: '小技能', def: 'KeyQ' },
@@ -250,6 +250,7 @@ const app = {
   bots: [],
   botMems: [],
   scores: [0, 0],
+  autoNextGap: 0,
   paused: false,
   speedMult: 1,
   seed: 1,
@@ -531,6 +532,7 @@ function closeLoadoutModal() {
   app.modalDirty = false;
   loadoutModal.hidden = true;
   if (shouldRestartArena) {
+    resetArenaScores();
     app.paused = false;
     syncPauseUI();
     startNewMatch();
@@ -1209,12 +1211,14 @@ function requestCanvasPointerLock() {
       return p.catch((err) => {
         console.warn('Pointer lock rejected:', err?.name, err?.message);
         syncPointerLockUI();
+  syncArenaRankBadges();
       });
     }
     return null;
   } catch (err) {
     console.warn('Pointer lock error:', err?.name, err?.message);
     syncPointerLockUI();
+  syncArenaRankBadges();
     return null;
   }
 }
@@ -1252,6 +1256,8 @@ function syncPointerLockUI() {
   const locked = document.pointerLockElement === canvas;
   pointer.locked = locked;
   arenaWrap.classList.toggle('pointer-locked', locked);
+  const badge = $('pointerLockBadge');
+  if (badge) badge.hidden = !locked;
   $('autoLockOn')?.setAttribute('aria-pressed', String(autoLockMouse));
   $('autoLockOff')?.setAttribute('aria-pressed', String(!autoLockMouse));
 }
@@ -1267,10 +1273,42 @@ function syncFullscreenUI() {
   if (label) setText(label, isFs ? '退出全屏' : '全屏');
 }
 
+function resetArenaScores() {
+  app.scores[0] = 0;
+  app.scores[1] = 0;
+  app.autoNextGap = 0;
+  setText($('scoreBlue'), 0);
+  setText($('scoreRed'), 0);
+}
+
+function syncArenaRankBadges() {
+  const bId = app.teamRanks[0];
+  const rId = app.teamRanks[1];
+  const bName = ranks[bId]?.meta?.name || bId;
+  const rName = ranks[rId]?.meta?.name || rId;
+  const bImg = $('matchRankBlueImg');
+  const rImg = $('matchRankRedImg');
+  const bBtn = $('matchRankBlue');
+  const rBtn = $('matchRankRed');
+  if (bImg) {
+    const src = `./assets/ranks/${bId}.png`;
+    if (bImg.getAttribute('src') !== src) bImg.setAttribute('src', src);
+    bImg.alt = bName;
+  }
+  if (rImg) {
+    const src = `./assets/ranks/${rId}.png`;
+    if (rImg.getAttribute('src') !== src) rImg.setAttribute('src', src);
+    rImg.alt = rName;
+  }
+  if (bBtn) bBtn.title = `蓝队 · ${bName} AI（点击配置阵容）`;
+  if (rBtn) rBtn.title = `红队 · ${rName} AI（点击配置阵容）`;
+}
+
 function startNewMatch() {
   audio.stopAllSounds();
   clearInputs();
   app.doneHandled = false;
+  app.autoNextGap = 0;
   app.accumulator = 0;
   matchOver.hidden = true;
   renderer.resetEffects();
@@ -1340,6 +1378,7 @@ function syncModeUI() {
     exitCanvasPointerLock();
   }
   syncPointerLockUI();
+  syncArenaRankBadges();
 
   for (let i = 0; i < squadRows.length; i++) {
     const isH = !inRange && app.arenaHumanIndex === i;
@@ -1589,6 +1628,8 @@ function handleMatchOver(state) {
   setText($('statRedHeal'), `拉药 ${s1.healsCompleted ?? s1.heals ?? 0}`);
   setText($('statRedKo'), `击倒 ${s1.kills ?? ko1}`);
 
+  app.autoNextGap = 2.0;
+  setText($('nextRoundNote'), '2 秒后自动开始下一局');
   matchOver.hidden = false;
 }
 
@@ -1709,8 +1750,6 @@ function updateRangeStats(state) {
 function updateSquadStrip(state) {
   const showAll = app.arenaHumanIndex === null && app.viewMode === 'god';
   const viewTeam = app.arenaHumanIndex === null ? 0 : state.tanks[app.arenaHumanIndex].team;
-  let alive0 = 0;
-  let alive1 = 0;
 
   for (let i = 0; i < squadRows.length; i++) {
     const ui = squadRows[i];
@@ -1719,10 +1758,6 @@ function updateSquadStrip(state) {
 
     const alive = Boolean(tank.alive);
     const team = tank.team ?? tank.side ?? (i < 3 ? 0 : 1);
-    if (alive) {
-      if (team === 0) alive0++;
-      else alive1++;
-    }
 
     ui.row.classList.toggle('ko', !alive);
     const hidden = !showAll && team !== viewTeam;
@@ -1758,8 +1793,6 @@ function updateSquadStrip(state) {
     }
   }
 
-  setText($('aliveBlue'), alive0);
-  setText($('aliveRed'), alive1);
   const remTicks = Math.max(0, (RULES.maxMatchTicks || 4500) - (state.tick || 0));
   setText($('matchClock'), formatSec(remTicks));
   updateRingBadge(state);
@@ -1941,19 +1974,28 @@ function frame(now) {
   const dt = Math.min((now - app.lastFrameMs) / 1000, 0.1);
   app.lastFrameMs = now;
 
-  if (!app.paused && !app.modalOpen && app.match && !app.match.done) {
-    const stepDt = RULES.dt;
-    app.accumulator += dt * app.speedMult;
-    let steps = 0;
-    while (app.accumulator >= stepDt && steps < 6 && !app.match.done) {
-      // The next step replaces the previous step's events before the frame renders.
-      if (steps && app.match.events.length) renderer.captureDamage(app.match, app.viewMode, getActiveHumanIndex());
-      stepSimulation();
-      app.accumulator -= stepDt;
-      steps++;
-    }
-    if (steps === 6 && app.accumulator > stepDt * 2) {
-      app.accumulator = 0;
+  if (!app.paused && !app.modalOpen && app.match) {
+    if (!app.match.done) {
+      const stepDt = RULES.dt;
+      app.accumulator += dt * app.speedMult;
+      let steps = 0;
+      while (app.accumulator >= stepDt && steps < 6 && !app.match.done) {
+        // The next step replaces the previous step's events before the frame renders.
+        if (steps && app.match.events.length) renderer.captureDamage(app.match, app.viewMode, getActiveHumanIndex());
+        stepSimulation();
+        app.accumulator -= stepDt;
+        steps++;
+      }
+      if (steps === 6 && app.accumulator > stepDt * 2) {
+        app.accumulator = 0;
+      }
+    } else if (!isRangeMode() && app.autoNextGap > 0) {
+      app.autoNextGap = Math.max(0, app.autoNextGap - dt * app.speedMult);
+      if (app.autoNextGap <= 0) {
+        startNewMatch();
+      } else {
+        setText($('nextRoundNote'), `${Math.ceil(app.autoNextGap)} 秒后自动开始下一局`);
+      }
     }
   }
 
@@ -1987,16 +2029,9 @@ function frame(now) {
 }
 
 // Responsive Canvas Sizing
+// Keep virtual cursor anchored across layout/fullscreen resizes (canvas buffer is sized exclusively inside renderer.render to avoid blank-frame flicker)
 function resizeCanvas() {
   const prevWorld = pointer.locked && pointer.world ? { ...pointer.world } : null;
-  const rect = arenaWrap.getBoundingClientRect();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.max(320, Math.round(rect.width * dpr));
-  const h = Math.max(200, Math.round(rect.height * dpr));
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
   if (prevWorld && typeof renderer.worldToScreen === 'function') {
     requestAnimationFrame(() => {
       if (!pointer.locked) return;
@@ -2048,6 +2083,14 @@ function wireEvents() {
 
   // Loadout Modal actions & 3v3 Draft Trigger
   $('btnArenaDraft').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openLoadoutModal(0);
+  });
+  $('matchRankBlue').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openLoadoutModal(0);
+  });
+  $('matchRankRed').addEventListener('click', (e) => {
     e.currentTarget.blur();
     openLoadoutModal(0);
   });
@@ -2142,24 +2185,11 @@ function wireEvents() {
   // Transport controls (bottom bar in 3v3 Arenas)
   $('btnPlay').addEventListener('click', (e) => {
     e.currentTarget.blur();
-    if (app.match?.done) {
-      app.paused = false;
-      syncPauseUI();
-      startNewMatch();
-      return;
-    }
     app.paused = !app.paused;
     syncPauseUI();
   });
 
   $('btnReset').addEventListener('click', (e) => {
-    e.currentTarget.blur();
-    app.paused = false;
-    syncPauseUI();
-    startNewMatch();
-  });
-
-  $('btnRematch').addEventListener('click', (e) => {
     e.currentTarget.blur();
     app.paused = false;
     syncPauseUI();
@@ -2227,6 +2257,7 @@ function wireEvents() {
     autoLockMouse = true;
     saveAutoLock(true);
     syncPointerLockUI();
+  syncArenaRankBadges();
   });
 
   $('autoLockOff')?.addEventListener('click', () => {
@@ -2234,6 +2265,7 @@ function wireEvents() {
     saveAutoLock(false);
     exitCanvasPointerLock();
     syncPointerLockUI();
+  syncArenaRankBadges();
   });
 
   $('btnFullscreen')?.addEventListener('click', (e) => {
@@ -2254,10 +2286,12 @@ function wireEvents() {
         req.then(() => {
           syncFullscreenUI();
           syncPointerLockUI();
+  syncArenaRankBadges();
         }).catch(() => {});
       }
     }
     syncPointerLockUI();
+  syncArenaRankBadges();
     syncFullscreenUI();
   });
 
@@ -2277,10 +2311,12 @@ function wireEvents() {
       ensureCursorInArena();
     }
     syncPointerLockUI();
+  syncArenaRankBadges();
   });
 
   document.addEventListener('pointerlockerror', () => {
     syncPointerLockUI();
+  syncArenaRankBadges();
   });
 
   document.addEventListener('visibilitychange', () => {
@@ -2336,6 +2372,7 @@ function wireEvents() {
     }
     syncFullscreenUI();
     syncPointerLockUI();
+  syncArenaRankBadges();
     requestAnimationFrame(resizeCanvas);
   });
 
@@ -2356,6 +2393,7 @@ function wireEvents() {
     saveSlideMode(slideMode);
     syncAdsModeUI();
     syncPointerLockUI();
+  syncArenaRankBadges();
     syncSlideModeUI();
     syncKeybindUI();
     updateHud();
@@ -2582,16 +2620,10 @@ function wireEvents() {
 
     if (!firstPress) return;
 
-    // Spacebar toggles Start/Pause (or Rematch when done) in 3v3 AI Watch mode
+    // Spacebar toggles Start/Pause in 3v3 AI Watch mode
     if (code === 'Space' && !isRangeMode() && app.arenaHumanIndex === null && drawer.hidden) {
-      if (app.match?.done) {
-        app.paused = false;
-        syncPauseUI();
-        startNewMatch();
-      } else {
-        app.paused = !app.paused;
-        syncPauseUI();
-      }
+      app.paused = !app.paused;
+      syncPauseUI();
       return;
     }
 
