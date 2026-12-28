@@ -37,6 +37,31 @@ export function dist(x1, y1, x2, y2) {
   return Math.hypot(x2 - x1, y2 - y1);
 }
 
+export function closestPointOnShape(px, py, s) {
+  if (s.shape === 'circle') {
+    const dx = px - s.cx;
+    const dy = py - s.cy;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= s.r * s.r) return { x: px, y: py };
+    const inv = s.r / Math.sqrt(d2);
+    return { x: s.cx + dx * inv, y: s.cy + dy * inv };
+  }
+  if (s.angle) {
+    const cx = s.x + s.w * 0.5;
+    const cy = s.y + s.h * 0.5;
+    const hw = s.w * 0.5;
+    const hh = s.h * 0.5;
+    const cos = Math.cos(s.angle);
+    const sin = Math.sin(s.angle);
+    const dx = px - cx;
+    const dy = py - cy;
+    const clx = clamp(dx * cos + dy * sin, -hw, hw);
+    const cly = clamp(-dx * sin + dy * cos, -hh, hh);
+    return { x: cx + clx * cos - cly * sin, y: cy + clx * sin + cly * cos };
+  }
+  return { x: clamp(px, s.x, s.x + s.w), y: clamp(py, s.y, s.y + s.h) };
+}
+
 export function resolveCircleRects(x, y, radius, rects, bounds = null) {
   let cx = x;
   let cy = y;
@@ -47,6 +72,69 @@ export function resolveCircleRects(x, y, radius, rects, bounds = null) {
     if (rects) {
       for (let i = 0; i < rects.length; i++) {
         const r = rects[i];
+        if (r.shape === 'circle') {
+          const dx = cx - r.cx;
+          const dy = cy - r.cy;
+          const minD = radius + r.r;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < minD * minD) {
+            if (d2 < 1e-12) {
+              cx = r.cx + minD;
+            } else {
+              const d = Math.sqrt(d2);
+              const push = minD - d;
+              cx += (dx / d) * push;
+              cy += (dy / d) * push;
+            }
+            hit = true;
+            moved = true;
+          }
+          continue;
+        }
+
+        if (r.angle) {
+          const ox = r.x + r.w * 0.5;
+          const oy = r.y + r.h * 0.5;
+          const hw = r.w * 0.5;
+          const hh = r.h * 0.5;
+          const cos = Math.cos(r.angle);
+          const sin = Math.sin(r.angle);
+          const rx = cx - ox;
+          const ry = cy - oy;
+          let lx = rx * cos + ry * sin;
+          let ly = -rx * sin + ry * cos;
+          const clx = clamp(lx, -hw, hw);
+          const cly = clamp(ly, -hh, hh);
+          const ldx = lx - clx;
+          const ldy = ly - cly;
+          const d2 = ldx * ldx + ldy * ldy;
+          if (d2 === 0) {
+            const leftPen = lx + hw;
+            const rightPen = hw - lx;
+            const topPen = ly + hh;
+            const bottomPen = hh - ly;
+            const minPen = Math.min(leftPen, rightPen, topPen, bottomPen);
+            if (minPen === leftPen) lx = -hw - radius;
+            else if (minPen === rightPen) lx = hw + radius;
+            else if (minPen === topPen) ly = -hh - radius;
+            else ly = hh + radius;
+            cx = ox + lx * cos - ly * sin;
+            cy = oy + lx * sin + ly * cos;
+            hit = true;
+            moved = true;
+          } else if (d2 < radius * radius) {
+            const d = Math.sqrt(d2);
+            const overlap = radius - d;
+            lx += (ldx / d) * overlap;
+            ly += (ldy / d) * overlap;
+            cx = ox + lx * cos - ly * sin;
+            cy = oy + lx * sin + ly * cos;
+            hit = true;
+            moved = true;
+          }
+          continue;
+        }
+
         const minX = r.x;
         const maxX = r.x + r.w;
         const minY = r.y;
@@ -98,19 +186,11 @@ export function resolveCircleRects(x, y, radius, rects, bounds = null) {
   return { x: cx, y: cy, hit };
 }
 
-export function segmentRectHit(x1, y1, x2, y2, rect) {
-  const minX = rect.x;
-  const maxX = rect.x + rect.w;
-  const minY = rect.y;
-  const maxY = rect.y + rect.h;
-
-  // Fast AABB early rejection
+function segmentAabbHit(x1, y1, x2, y2, minX, maxX, minY, maxY) {
   if ((x1 < minX && x2 < minX) || (x1 > maxX && x2 > maxX) ||
       (y1 < minY && y2 < minY) || (y1 > maxY && y2 > maxY)) {
     return null;
   }
-
-  // Start point inside rect
   if (x1 >= minX && x1 <= maxX && y1 >= minY && y1 <= maxY) {
     return { t: 0, x: x1, y: y1, nx: 0, ny: 0 };
   }
@@ -167,13 +247,42 @@ export function segmentRectHit(x1, y1, x2, y2, rect) {
   }
 
   if (tMin < 0 || tMin > 1) return null;
-  return {
-    t: tMin,
-    x: x1 + dx * tMin,
-    y: y1 + dy * tMin,
-    nx,
-    ny,
-  };
+  return { t: tMin, x: x1 + dx * tMin, y: y1 + dy * tMin, nx, ny };
+}
+
+export function segmentRectHit(x1, y1, x2, y2, rect) {
+  if (rect.shape === 'circle') {
+    const h = segmentCircleHit(x1, y1, x2, y2, rect.cx, rect.cy, rect.r);
+    if (!h) return null;
+    if (h.t === 0 || rect.r < 1e-9) return { t: h.t, x: h.x, y: h.y, nx: 0, ny: 0 };
+    return { t: h.t, x: h.x, y: h.y, nx: (h.x - rect.cx) / rect.r, ny: (h.y - rect.cy) / rect.r };
+  }
+  if (rect.angle) {
+    const ox = rect.x + rect.w * 0.5;
+    const oy = rect.y + rect.h * 0.5;
+    const hw = rect.w * 0.5;
+    const hh = rect.h * 0.5;
+    const cos = Math.cos(rect.angle);
+    const sin = Math.sin(rect.angle);
+    const dx1 = x1 - ox;
+    const dy1 = y1 - oy;
+    const dx2 = x2 - ox;
+    const dy2 = y2 - oy;
+    const lx1 = dx1 * cos + dy1 * sin;
+    const ly1 = -dx1 * sin + dy1 * cos;
+    const lx2 = dx2 * cos + dy2 * sin;
+    const ly2 = -dx2 * sin + dy2 * cos;
+    const h = segmentAabbHit(lx1, ly1, lx2, ly2, -hw, hw, -hh, hh);
+    if (!h) return null;
+    return {
+      t: h.t,
+      x: ox + h.x * cos - h.y * sin,
+      y: oy + h.x * sin + h.y * cos,
+      nx: h.nx * cos - h.ny * sin,
+      ny: h.nx * sin + h.ny * cos,
+    };
+  }
+  return segmentAabbHit(x1, y1, x2, y2, rect.x, rect.x + rect.w, rect.y, rect.y + rect.h);
 }
 
 export function segmentCircleHit(x1, y1, x2, y2, cx, cy, r) {

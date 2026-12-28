@@ -775,6 +775,24 @@ export function decide(obs, mem) {
 
 // Segment against a rectangle, optionally swept by a circular hull.
 function navHit(ax, ay, bx, by, r, radius = 0) {
+  if (r.shape === 'circle') {
+    const rad = r.r + radius;
+    const dx = bx - ax, dy = by - ay;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 > 1e-9 ? clamp(((r.cx - ax) * dx + (r.cy - ay) * dy) / len2, 0, 1) : 0;
+    const ex = ax + dx * t - r.cx, ey = ay + dy * t - r.cy;
+    return ex * ex + ey * ey <= rad * rad;
+  }
+  if (r.angle) {
+    const ox = r.x + r.w * 0.5, oy = r.y + r.h * 0.5;
+    const cos = Math.cos(r.angle), sin = Math.sin(r.angle);
+    const daX = ax - ox, daY = ay - oy, dbX = bx - ox, dbY = by - oy;
+    return navHit(
+      daX * cos + daY * sin, -daX * sin + daY * cos,
+      dbX * cos + dbY * sin, -dbX * sin + dbY * cos,
+      { x: -r.w * 0.5, y: -r.h * 0.5, w: r.w, h: r.h }, radius
+    );
+  }
   const right = r.x + r.w, bottom = r.y + r.h;
   if ((ax < r.x - radius && bx < r.x - radius) || (ax > right + radius && bx > right + radius) ||
       (ay < r.y - radius && by < r.y - radius) || (ay > bottom + radius && by > bottom + radius)) return false;
@@ -800,6 +818,18 @@ function pathClear(obs, a, b) {
 }
 
 function navRectDist2(p, r) {
+  if (r.shape === 'circle') {
+    const d = Math.hypot(p.x - r.cx, p.y - r.cy) - r.r;
+    return d <= 0 ? 0 : d * d;
+  }
+  if (r.angle) {
+    const ox = r.x + r.w * 0.5, oy = r.y + r.h * 0.5;
+    const cos = Math.cos(r.angle), sin = Math.sin(r.angle);
+    const dx = p.x - ox, dy = p.y - oy;
+    const lx = dx * cos + dy * sin, ly = -dx * sin + dy * cos;
+    const hw = r.w * 0.5, hh = r.h * 0.5;
+    return (lx - clamp(lx, -hw, hw)) ** 2 + (ly - clamp(ly, -hh, hh)) ** 2;
+  }
   return (p.x - clamp(p.x, r.x, r.x + r.w)) ** 2 + (p.y - clamp(p.y, r.y, r.y + r.h)) ** 2;
 }
 
@@ -848,8 +878,34 @@ function navGrid(map) {
   blocked.fill(1, -w);
   for (let y = 1; y < h - 1; y++) blocked[y * w] = blocked[y * w + w - 1] = 1;
   for (const r of map.walls.concat(map.covers)) {
-    const left = Math.ceil((r.x - 28 + 20) / 40), right = Math.floor((r.x + r.w + 28 + 20) / 40);
-    for (let y = Math.ceil((r.y - 28 + 20) / 40); y <= (r.y + r.h + 28 + 20) / 40; y++) {
+    if (r.shape === 'circle' || r.angle) {
+      let minX, maxX, minY, maxY;
+      if (r.shape === 'circle') {
+        minX = r.cx - r.r; maxX = r.cx + r.r; minY = r.cy - r.r; maxY = r.cy + r.r;
+      } else {
+        const ox = r.x + r.w * 0.5, oy = r.y + r.h * 0.5;
+        const c = Math.abs(Math.cos(r.angle)), s = Math.abs(Math.sin(r.angle));
+        const ex = r.w * 0.5 * c + r.h * 0.5 * s;
+        const ey = r.w * 0.5 * s + r.h * 0.5 * c;
+        minX = ox - ex; maxX = ox + ex; minY = oy - ey; maxY = oy + ey;
+      }
+      const left = Math.max(1, Math.ceil((minX - 28 + 20) / 40));
+      const right = Math.min(w - 2, Math.floor((maxX + 28 + 20) / 40));
+      const top = Math.max(1, Math.ceil((minY - 28 + 20) / 40));
+      const bot = Math.min(h - 2, Math.floor((maxY + 28 + 20) / 40));
+      for (let gy = top; gy <= bot; gy++) {
+        const py = gy * 40 - 20;
+        for (let gx = left; gx <= right; gx++) {
+          if (navRectDist2({ x: gx * 40 - 20, y: py }, r) <= 28 * 28) blocked[gy * w + gx] = 1;
+        }
+      }
+      continue;
+    }
+    const left = Math.max(1, Math.ceil((r.x - 28 + 20) / 40));
+    const right = Math.min(w - 2, Math.floor((r.x + r.w + 28 + 20) / 40));
+    const top = Math.max(1, Math.ceil((r.y - 28 + 20) / 40));
+    const bot = Math.min(h - 2, Math.floor((r.y + r.h + 28 + 20) / 40));
+    for (let y = top; y <= bot; y++) {
       blocked.fill(1, y * w + left, y * w + right + 1);
     }
   }

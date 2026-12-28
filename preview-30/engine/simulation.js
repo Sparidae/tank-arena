@@ -11,6 +11,7 @@ import {
   angleDiff,
   dist,
   distSq,
+  closestPointOnShape,
   resolveCircleRects,
   segmentRectHit,
   segmentCircleHit,
@@ -399,8 +400,7 @@ export function nearbyBarrier(state, tank) {
   let best = 72 * 72;
   for (const b of state.map.barriers) {
     if (b.hp <= 0) continue;
-    const x = clamp(tank.x, b.x, b.x + b.w);
-    const y = clamp(tank.y, b.y, b.y + b.h);
+    const { x, y } = closestPointOnShape(tank.x, tank.y, b);
     const d = distSq(tank.x, tank.y, x, y);
     if (d > best) continue;
     if (state.map.walls.some(w => {
@@ -445,8 +445,7 @@ function stepInteraction(state, tank, action) {
     if (!g.open) continue;
     for (const t of state.tanks) {
       if (!t.alive) continue;
-      const x = clamp(t.x, g.x, g.x + g.w);
-      const y = clamp(t.y, g.y, g.y + g.h);
+      const { x, y } = closestPointOnShape(t.x, t.y, g);
       if (distSq(t.x, t.y, x, y) < t.radius * t.radius) return;
     }
   }
@@ -1660,13 +1659,11 @@ function isProtectedByLowCover(spawnX, spawnY, hitX, hitY, enemy, covers) {
     const h = segmentRectHit(spawnX, spawnY, hitX, hitY, r);
     if (!h) continue;
 
-    const ecx = clamp(enemy.x, r.x, r.x + r.w);
-    const ecy = clamp(enemy.y, r.y, r.y + r.h);
-    const enemyDist = dist(enemy.x, enemy.y, ecx, ecy);
+    const ec = closestPointOnShape(enemy.x, enemy.y, r);
+    const enemyDist = dist(enemy.x, enemy.y, ec.x, ec.y);
 
-    const scx = clamp(spawnX, r.x, r.x + r.w);
-    const scy = clamp(spawnY, r.y, r.y + r.h);
-    const shooterDist = dist(spawnX, spawnY, scx, scy);
+    const sc = closestPointOnShape(spawnX, spawnY, r);
+    const shooterDist = dist(spawnX, spawnY, sc.x, sc.y);
 
     if (enemyDist <= 115 && shooterDist > 34) {
       if (!bestCoverHit || h.t < bestCoverHit.t) {
