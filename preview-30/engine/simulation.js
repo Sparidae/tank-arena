@@ -1763,9 +1763,9 @@ function applyBulletDamage(state, bullet, target, hitX, hitY, totalDist) {
     amped: bullet.amped,
   });
 
-  // Squad-shared quantized incoming-hit alert (fixed world sector, no shooter position/distance)
+  // Squad-shared incoming-hit alert (attacker identity + coarse 60° sector, no shooter position/distance)
   const alertDur = state.rules.vision.hitAlertDurationTicks ?? 24;
-  const sectorRad = ((state.rules.vision.hitAlertSectorDeg ?? 30) * Math.PI) / 180;
+  const sectorRad = ((state.rules.vision.hitAlertSectorDeg ?? 60) * Math.PI) / 180;
   const rawIncoming = Math.atan2(-bullet.vy, -bullet.vx);
   const alertDir = wrapAngle(Math.round(rawIncoming / sectorRad) * sectorRad);
   const roundedApplied = Math.round(totalApplied);
@@ -1775,6 +1775,7 @@ function applyBulletDamage(state, bullet, target, hitX, hitY, totalDist) {
     if (
       a.team === target.team &&
       a.victimIndex === target.index &&
+      a.attackerIndex === bullet.ownerIndex &&
       a.weaponId === bullet.weaponId &&
       a.dirAngle === alertDir &&
       a.ticksLeft === alertDur
@@ -1789,6 +1790,7 @@ function applyBulletDamage(state, bullet, target, hitX, hitY, totalDist) {
     state.hitAlerts.push({
       team: target.team,
       victimIndex: target.index,
+      attackerIndex: bullet.ownerIndex,
       dirAngle: alertDir,
       weaponId: bullet.weaponId,
       damage: roundedApplied,
@@ -2651,7 +2653,9 @@ function serializeAlly(t) {
   };
 }
 
-function serializeEnemy(t, scanned) {
+function serializeEnemy(t, scanned, observer, facingHalfArcRad) {
+  const toObs = Math.atan2(observer.y - t.y, observer.x - t.x);
+  const facingSelf = Math.abs(angleDiff(t.angle, toObs)) <= facingHalfArcRad;
   return {
     index: t.index,
     team: t.team,
@@ -2662,7 +2666,6 @@ function serializeEnemy(t, scanned) {
     y: t.y,
     vx: t.vx,
     vy: t.vy,
-    angle: t.angle,
     radius: t.radius,
     state: t.state,
     crouching: t.crouching,
@@ -2670,14 +2673,9 @@ function serializeEnemy(t, scanned) {
     ads: t.ads,
     phased: t.phased,
     gunShieldActive: t.gunShieldActive,
+    facingSelf,
+    firing: t.firingTicks > 0,
     scanned: !!scanned,
-  };
-}
-
-function serializeBullet(b) {
-  return {
-    id: b.id, ownerIndex: b.ownerIndex, team: b.team, side: b.team,
-    weaponId: b.weaponId, x: b.x, y: b.y, vx: b.vx, vy: b.vy, amped: b.amped,
   };
 }
 
@@ -2731,27 +2729,19 @@ function captureSight(state, self) {
       : null;
   });
 
-  // Visible enemies (sorted nearest to self)
+  // Visible enemies (sorted nearest to self; no exact aim angle exposed)
+  const facingHalfArcRad = (((vision.enemyFacingArcDeg ?? 110) * Math.PI) / 180) * 0.5;
   const enemies = [];
   for (let i = 0; i < state.tanks.length; i++) {
     const enemy = state.tanks[i];
     if (!enemy.alive || enemy.team === myTeam) continue;
     const scanned = enemy.scanRevealByTeam[myTeam] > 0;
     if (!fog || scanned || canTeamSeePoint(enemy.x, enemy.y)) {
-      enemies.push(serializeEnemy(enemy, scanned));
+      enemies.push(serializeEnemy(enemy, scanned, self, facingHalfArcRad));
     }
   }
   if (enemies.length > 1) {
     enemies.sort((a, b) => distSq(self.x, self.y, a.x, a.y) - distSq(self.x, self.y, b.x, b.y));
-  }
-
-  // Visible bullets
-  const bullets = [];
-  for (let i = 0; i < state.bullets.length; i++) {
-    const b = state.bullets[i];
-    if (b.team !== myTeam && (!fog || dist(self.x, self.y, b.x, b.y) < 130 || canTeamSeePoint(b.x, b.y))) {
-      bullets.push(serializeBullet(b));
-    }
   }
 
   // Visible fields (smoke, dome)
@@ -2800,6 +2790,7 @@ function captureSight(state, self) {
     if (h.team !== myTeam) continue;
     hitAlerts.push({
       victimIndex: h.victimIndex,
+      attackerIndex: h.attackerIndex,
       dirAngle: h.dirAngle,
       weaponId: h.weaponId,
       damage: h.damage,
@@ -2853,7 +2844,7 @@ function captureSight(state, self) {
     }
   }
 
-  return { tick: state.tick, barriers, enemies, bullets, fields, gadgets, sounds, hitAlerts, footprints, targets };
+  return { tick: state.tick, barriers, enemies, fields, gadgets, sounds, hitAlerts, footprints, targets };
 }
 
 export function observe(state, tankIndex = 0) {
@@ -2903,7 +2894,6 @@ export function observe(state, tankIndex = 0) {
     enemies: sight?.enemies ?? [],
     targets: sight?.targets ?? [],
     rangeStats: state.rangeStats ? { ...state.rangeStats } : null,
-    bullets: state.bullets.filter(friendly).map(serializeBullet).concat(sight?.bullets ?? []).map(withObservedId),
     fields: state.fields.filter(friendly).map(serializeField).concat(sight?.fields ?? []).map(withObservedId),
     gadgets: state.gadgets.filter(friendly).map(serializeGadget).concat(sight?.gadgets ?? []).map(withObservedId),
     sounds: sight?.sounds ?? [],

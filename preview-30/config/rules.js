@@ -1,4 +1,4 @@
-export const S3_VERSION = 'v0.7.4';
+export const S3_VERSION = 'v0.8.0';
 
 export const DEFAULT_FLAGS = Object.freeze({
   fogOfWar: true,
@@ -82,7 +82,8 @@ export const DEFAULT_RULES = deepFreeze({
     soundHealRange: 190,
     soundDurationTicks: 27,
     hitAlertDurationTicks: 24,
-    hitAlertSectorDeg: 30,
+    hitAlertSectorDeg: 60,
+    enemyFacingArcDeg: 110,
   },
   ring: {
     phases: [
