@@ -1,4 +1,4 @@
-export const meta = {"name":"白金","version":"v3","lineup":[{"hero":"wraith","weapon":"hemlok"},{"hero":"bloodhound","weapon":"devotion"},{"hero":"ash","weapon":"r99"}]}
+export const meta = {"name":"白金","version":"v4","lineup":[{"hero":"wraith","weapon":"hemlok"},{"hero":"bloodhound","weapon":"devotion"},{"hero":"ash","weapon":"r99"}]}
 const LEVEL = 3
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
@@ -738,7 +738,8 @@ export function decide(obs, mem) {
     moveAngle = dodge(obs, mem, target, moveAngle, gun)
   }
   const firingLine = !!target && clear && gap(s, target) <= reach[gun] + 24
-  const action = aimShot(obs, mem, target, firingLine, moveAngle)
+  const action = aimShot(obs, mem, target, firingLine, moveAngle, tac)
+  if (advance && !action.fire) action.ads = false
   if (LEVEL >= 5 && gun === 'peacekeeper' && action.fire) {
     // 未收束时外侧弹丸偏离约 11.5°，冲刺刚进射程就开枪会浪费一次齐射。
     // 用延迟和弹速估算命中距离。敌人退离时提前开枪，避免白白失去窗口。
@@ -746,9 +747,12 @@ export function decide(obs, mem) {
     const radial = ((target.x - s.x) * target.vx + (target.y - s.y) * target.vy) / d
     const impact = d + radial * ((obs.tick - obs.observedTick) / 30 + (d - 23) / 1230) / (1 - radial / 1230)
     const limit = (pincer ? 114 : 143) + 235 * s.choke ** 2 + (radial > 70 ? 70 : 0)
-    if (d > (pincer ? 106 : 128) && impact > limit && s.hp + s.shield > 42) action.fire = false
+    if (d > (pincer ? 106 : 128) && impact > limit && s.hp + s.shield > 42) {
+      action.fire = false
+      if (d > 140) action.ads = true
+    }
   }
-  const cap = action.fire || s.recoilResetTicks < 4 ? 4.8 : 6.2
+  const cap = action.fire || s.recoilResetTicks < 4 || (s.adsProgress || 0) >= 0.5 ? 4.8 : 6.2
   const next = s.angle + (s.angularVelocity + clamp(action.turn * cap - s.angularVelocity, -1.6, 1.6)) / 30
   const delta = moveAngle - next
   const tucked = tuckedPk || mem.tucked
@@ -762,6 +766,7 @@ export function decide(obs, mem) {
       if (s.speed > 355) action.jump = true
     } else if (s.speed >= 255 && !s.slideCd && !s.airTicks && action.forward > 0.86 && (!target || gap(s, target) > 385)) {
       action.slide = true
+      action.ads = false
     }
   }
   useSkills(obs, mem, target, firingLine, action, tac)
@@ -933,16 +938,30 @@ function shotTurnRate(diff) {
   return Math.sign(diff) * (span / n + 0.8 * (n - 1))
 }
 
-function aimShot(obs, mem, target, targetClear, moveAngle) {
+function aimShot(obs, mem, target, targetClear, moveAngle, tac) {
   const s = obs.self
+  const weapon = s.weapons[s.activeSlot]
+  const id = weapon.id
+  const sniper = id === 'sentinel'
+  const shotgun = id === 'peacekeeper'
+  const lmg = id === 'devotion'
+  const burst = id === 'hemlok'
+  const adsIn = sniper ? 8 : lmg ? 6 : burst ? 5 : 4
+  const canOperate = !s.heal && !s.ampChannel && !s.phased && s.reloadTicks <= 1 && s.swapTicks <= 1 &&
+    s.tactical.phase !== 'windup' && !(s.heroId === 'wraith' && s.tactical.phase === 'recovery')
   let rate
   let fire = false
+  let ads = false
   if (!target) {
     mem.aimIndex = -1
     const preAim = LEVEL >= 5 && mem.last && obs.tick - mem.last.tick < 22 &&
       (mem.tucked || (mem.anchor && mem.anchor.until > obs.tick))
     const wantAngle = preAim ? Math.atan2(mem.last.y - s.y, mem.last.x - s.x) : moveAngle
     rate = shotTurnRate(wrap(wantAngle - s.angle))
+    if (preAim && canOperate && mem.peekMode === 'out' && (sniper || burst || lmg) &&
+        !(sniper && s.fireCd > adsIn + 2)) {
+      ads = true
+    }
   } else {
     if (mem.aimIndex !== target.index) {
       mem.aimIndex = target.index
@@ -951,12 +970,6 @@ function aimShot(obs, mem, target, targetClear, moveAngle) {
       mem.aimVy = target.vy
     }
     const age = obs.tick - mem.aimSince
-    const weapon = s.weapons[s.activeSlot]
-    const id = weapon.id
-    const sniper = id === 'sentinel'
-    const shotgun = id === 'peacekeeper'
-    const lmg = id === 'devotion'
-    const burst = id === 'hemlok'
     const speed = sniper ? 2900 : shotgun ? 1230 : lmg ? 2025 : id === 'r99' ? 1440 : 1800
     const range = sniper ? Infinity : shotgun ? 460 : lmg ? 920 : id === 'r99' ? 640 : 1350
     const x = target.x - s.x
@@ -997,24 +1010,78 @@ function aimShot(obs, mem, target, targetClear, moveAngle) {
     const control = [0, 0.1, 0.35, 0.65, 0.95, 1][rank]
     angle -= shotRecoil(id, s.recoilStep) * (Math.PI / 180) * control * (1 - muzzle / d)
 
-    // 用开火时的角速度上限预演本步转向，慢射武器等准星进入车身再扣扳机。
+    // 用开火/开镜时的角速度上限预演本步转向，慢射武器等准星进入车身再扣扳机。
     const diff = wrap(angle - s.angle)
     rate = shotTurnRate(diff)
     const next = s.angularVelocity + clamp(clamp(rate, -4.8, 4.8) - s.angularVelocity, -1.6, 1.6)
     const tolerance = [0.155, 0.085, 0.046, 0.022, 0.007, 0][rank] + (sniper ? 0.48 : 0.75) * target.radius / d
     const ready = s.fireCdSec <= 1 / 30 + 1e-6
-    fire = targetClear && !target.phased && d <= range + muzzle + target.radius &&
+    const inRange = !target.phased && d <= range + muzzle + target.radius
+    fire = targetClear && inRange &&
       age >= [15, 11, 8, 5, 2, 0][rank] && Math.abs(diff - next / 30) <= tolerance &&
-      !s.heal && !s.ampChannel && !s.phased && s.reloadTicks <= 1 && s.swapTicks <= 1 &&
-      s.tactical.phase !== 'windup' && !(s.heroId === 'wraith' && s.tactical.phase === 'recovery')
+      canOperate
+
+    // 分层开镜（ADS）决策：白银几乎纯腰射；黄金/白金按距离反应式开镜；
+    // 钻石起掌握腰射高移速/开镜高精准权衡、直布罗陀开镜枪盾与和平开镜收束；
+    // 大师/猎杀精确同步探头预开镜与慢枪冷却收镜提速。
+    const adsP = s.adsProgress || 0
+    const nextAdsP = Math.min(1, adsP + 1 / adsIn)
+    if (canOperate && inRange) {
+      const gibbyShield = obs.flags.heroes && s.heroId === 'gibraltar' && (s.gunShield || 0) > 0 &&
+        !tac?.retreating && targetClear && d < 540
+      if (LEVEL === 1) {
+        ads = sniper && fire && d > 380
+      } else if (LEVEL === 2) {
+        const th = sniper ? 220 : lmg ? 260 : burst ? 270 : shotgun ? 250 : 330
+        ads = targetClear && d > th && Math.abs(diff) < 0.28
+      } else if (LEVEL === 3) {
+        const th = sniper ? 115 : lmg ? 165 : burst ? 175 : shotgun ? 195 : 245
+        ads = targetClear && d > th
+      } else {
+        const th = LEVEL === 6
+          ? (sniper ? 70 : lmg ? 105 : burst ? 125 : shotgun ? 150 : 195)
+          : LEVEL === 5
+            ? (sniper ? 80 : lmg ? 115 : burst ? 130 : shotgun ? 155 : 200)
+            : (sniper ? 90 : lmg ? 125 : burst ? 140 : shotgun ? 170 : 215)
+        const retreating = !!tac?.retreating
+        const hideWait = mem.peekMode === 'hide' && !(LEVEL === 6 && s.fireCd <= adsIn + 1 && !s.reloadTicks)
+        const slowCooling = (sniper && s.fireCd > adsIn + (LEVEL === 6 ? 1 : 3)) ||
+          (shotgun && s.fireCd > (LEVEL === 6 ? 5 : 7))
+        const prePeekAds = LEVEL >= 5 && mem.peekMode === 'out' && d > th && !slowCooling
+        const shieldTrade = gibbyShield && (LEVEL === 6
+          ? ((tac?.underFire || d < 480) && (s.fireCd <= adsIn + 8 || tac?.incoming > 0))
+          : (tac?.underFire || d < 460))
+        if (!retreating && !hideWait) {
+          if (targetClear) {
+            ads = ((d > th) && !slowCooling) || shieldTrade
+          } else if (prePeekAds) {
+            ads = true
+          }
+        }
+      }
+    }
+
     if (sniper || shotgun) {
       fire = fire && ready
-      if (shotgun && LEVEL >= 4 && d > 200 && s.state === 'walk' && s.choke < 0.9) fire = false
+      if (sniper && ads) {
+        const minAds = LEVEL === 6 ? 0.99 : LEVEL === 5 ? 0.98 : LEVEL === 4 ? 0.94 : LEVEL === 3 ? 0.72 : 0
+        if (nextAdsP < minAds) fire = false
+      }
+      if (shotgun && LEVEL >= 4 && ads && d > 200 && s.choke < 0.9) fire = false
     } else if (burst) {
       fire = fire && ready && !s.burstRemaining
+      if (ads && LEVEL >= 4 && d > (LEVEL === 6 ? 210 : LEVEL === 5 ? 235 : 290)) {
+        const minAds = LEVEL === 6 ? 0.88 : LEVEL === 5 ? 0.85 : 0.78
+        if (nextAdsP < minAds) fire = false
+      }
     } else if (lmg) {
+      if (ads && LEVEL >= 4 && s.spin < 0.35 && d > (LEVEL === 6 ? 185 : LEVEL === 5 ? 210 : 260)) {
+        const minAds = LEVEL === 6 ? 0.78 : LEVEL === 5 ? 0.72 : 0.65
+        if (nextAdsP < minAds) fire = false
+      }
       if (LEVEL >= 4 && !ready && d > 285 && s.spin > 0.68 && s.bloomDeg > 1.2) fire = false
     } else {
+      if (ads && LEVEL >= 5 && d > (LEVEL === 6 ? 265 : 285) && nextAdsP < (LEVEL === 6 ? 0.80 : 0.75)) fire = false
       // 在两发之间松开扳机可恢复散布，仍按浮点射击间隔打出下一发。
       if (!ready && (LEVEL >= 5 || (LEVEL >= 3 && s.bloomDeg > (LEVEL === 3 ? 2.5 : 1.3)))) fire = false
       if (LEVEL >= 5 && id === 'r99' && d > 325 && s.bloomDeg > 1.2) fire = false
@@ -1023,8 +1090,8 @@ function aimShot(obs, mem, target, targetClear, moveAngle) {
 
   const recent = (s.recoilStep > 0 || s.fireCdSec > 0) &&
     s.recoilResetTicks < Math.min(8, Math.round(1800 / s.currentRpm) + 2)
-  const turn = clamp(rate / (fire || recent ? 4.8 : 6.2), -1, 1)
-  return { turn, fire }
+  const turn = clamp(rate / (fire || recent || (s.adsProgress || 0) >= 0.5 ? 4.8 : 6.2), -1, 1)
+  return { turn, fire, ads }
 }
 
 function useSkills(obs, mem, target, targetClear, action, tac) {
@@ -1062,7 +1129,7 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
     const move = Math.hypot(action.forward, action.strafe)
     if (!(expert && protectedByDome && (busy || s.heal)) && move > 0.2 && (LEVEL < 3 ? dist < 850 : edge < 15 || hit || (targetClear &&
         (busy || Math.abs(action.strafe) > 0.65 || (gun.id === 'peacekeeper' && dist > 150))))) {
-      const rate = s.angularVelocity + clamp(action.turn * (action.fire ? 4.8 : 6.2) - s.angularVelocity, -1.6, 1.6)
+      const rate = s.angularVelocity + clamp(action.turn * (action.fire || (s.adsProgress || 0) >= 0.5 ? 4.8 : 6.2) - s.angularVelocity, -1.6, 1.6)
       const a = s.angle + rate / 30 + Math.atan2(action.strafe, action.forward)
       const end = { x: s.x + 105 * Math.cos(a), y: s.y + 105 * Math.sin(a) }
       action.dash = !team || ((!ring.active || gap(end, ring) < Math.max(ring.radius, ring.radius - edge)) &&
@@ -1109,6 +1176,7 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
   }
   if (action.tactical || tactical.phase === 'windup') {
     if (tactical.ticksLeft !== 1 || hero === 'ash' || hero === 'wraith') action.fire = false
+    action.ads = false
     if (expert && hero === 'rampart' && targetClear && safeEdge && tactical.phase === 'windup' && tactical.ticksLeft <= 4) {
       action.forward = action.strafe = 0
       action.slide = action.jump = false
@@ -1124,6 +1192,7 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
   }
   if (s.phased) {
     action.fire = false
+    action.ads = false
     return
   }
 
@@ -1145,6 +1214,7 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
   // 进入掩体后不要跟着刚丢失的目标再探头。缩圈时按读条所需时间预留距离。
   const shelter = protectedByDome && dome.ticksLeft > 94 && edge > 60
   if (s.heal || s.ampChannel) {
+    action.ads = false
     const left = (s.heal || s.ampChannel).ticksLeft
     if ((protectedByDome && dome.ticksLeft > left && edge > 40) ||
         (expert && s.heal && safeEdge && !exposed && !hit && !targetClear && (target || tick - mem.skillContact < 100))) {
@@ -1167,10 +1237,12 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
       supplies.cell > (expert && s.shield <= 45 ? 1 : 0) && s.sentinelAmpTicks < (expert ? 460 : 1) &&
       (!expert || !s.reloadTicks || s.reloadTicks > 75))) {
     action.fire = false
+    action.ads = false
     action.chargeWeapon = true
     return
   }
   if (s.reloadTicks) {
+    action.ads = false
     if (expert && protectedByDome && safeEdge && s.reloadTicks > 6) {
       action.forward = action.strafe = 0
       action.slide = action.jump = action.dash = false
@@ -1186,6 +1258,7 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
       (team && gun.ammo === 1 && quick && (!targetClear || dist > (elite ? 125 : expert ? 185 : 290))))) {
     action.reload = true
     action.fire = false
+    action.ads = false
     return
   }
   if (!obs.flags.healing || !(rest || shelter)) return
@@ -1198,7 +1271,7 @@ function useSkills(obs, mem, target, targetClear, action, tac) {
   if (supplies.battery && missing >= (expert ? 49 : 63) && !shelter && edge > closing * 150) action.heal = 'battery'
   else if (supplies.cell && missing >= (elite ? 16 : team ? 21 : 25) && edge > closing * 90) action.heal = 'cell'
   else if (supplies.medkit && s.hp < (expert ? 70 : 50) && !shelter && edge > Math.max(200, closing * 240)) action.heal = 'medkit'
-  if (action.heal) action.fire = false
+  if (action.heal) { action.fire = false; action.ads = false }
 }
 
 // 先扣除敌弹观测延迟。只保留即将经过本车、且落点仍能受横移影响的弹道。
@@ -1244,9 +1317,9 @@ function dodge(o, mem, target, moveAngle, gun) {
   const push = gun === 'peacekeeper' && gap(s, target) > 165
   const spread = Math.acos(clamp(Math.cos(moveAngle - axis), -0.43, push ? 0.85 : 0.55))
   const side = Math.floor((o.tick + (s.index % 3) * 7) / (LEVEL === 6 ? 11 : 14)) % 2 ? 1 : -1
-  const speed = (s.reloadTicks > 6 || (s.fireCd > 6 && s.recoilResetTicks >= 8) ? 173 :
-    gun === 'r99' ? 130 : gun === 'peacekeeper' ? 156 : gun === 'devotion' ? 71 :
-    gun === 'sentinel' ? 61 : 87) * (s.doubleTimeTicks ? 1.28 : 1)
+  const adsMult = gun === 'r99' ? 0.75 : gun === 'peacekeeper' ? 0.90 : gun === 'devotion' ? 0.40 :
+    gun === 'sentinel' ? 0.35 : 0.50
+  const speed = 173 * (1 + (adsMult - 1) * (s.adsProgress || 0)) * (s.doubleTimeTicks ? 1.28 : 1)
   const cands = curExp >= 2
     ? [moveAngle, axis + side * spread, axis - side * spread, axis + Math.PI / 2, axis - Math.PI / 2, axis + 2.25, axis - 2.25]
     : [moveAngle, axis + side * spread, axis - side * spread, axis + Math.PI / 2, axis - Math.PI / 2]

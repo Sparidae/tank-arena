@@ -278,7 +278,17 @@ body:has(#modeArena[aria-pressed="true"]) { grid-template-rows: auto minmax(0, 1
   padding: 0 2px;
   font: 700 13px/1 var(--numeric);
 }
-.squad-row .ctrl-pill { grid-area: ctrl; justify-self: start; color: #e1ebfa; border-color: #53637c; }
+.squad-row .ctrl-pill {
+  grid-area: ctrl;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  color: #e1ebfa;
+  border-color: #53637c;
+  white-space: nowrap;
+}
 .squad-row .ctrl-pill.human { color: var(--gold); border-color: #bc9435; }
 .squad-row .ko-badge { grid-area: ability; justify-self: end; background: none; border: none; }
 .squad-row .ko-badge.dead { color: #ffb4a0; }

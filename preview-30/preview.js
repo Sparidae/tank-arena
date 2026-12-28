@@ -4,7 +4,6 @@ import { HEROES, HERO_LIST } from './config/heroes.js';
 import { MAPS, getMap } from './config/maps/index.js';
 import * as sim from './engine/simulation.js';
 import { withBarrierInput } from './engine/barrier-input.js';
-import { createBot } from './engine/bots.js';
 import * as silver from './baselines/silver.mjs';
 import * as gold from './baselines/gold.mjs';
 import * as platinum from './baselines/platinum.mjs';
@@ -56,13 +55,14 @@ const HERO_ROLES = {
 const WEAPON_PERKS = {
   hemlok: { perk: '三连发', mech: '3连发点射 · 组内2步 / 组间8步' },
   r99: { perk: '极速融甲', mech: '1080 RPM 极速爆发' },
-  peacekeeper: { perk: '收束器', mech: '收束器 11.5°→2.2°' },
+  peacekeeper: { perk: '开镜收束', mech: '右键开镜收束 11.5°→2.2°' },
   sentinel: { perk: '小电充能', mech: '无限射程 · 小电充能 120s · 15s/发' },
   devotion: { perk: '蓄力满转', mech: '1.5s 蓄力 300→900 RPM' },
 };
 
-// Custom Keybinds, Slide Mode & Volume (persisted in localStorage)
+// Custom Keybinds, ADS Mode, Slide Mode & Volume (persisted in localStorage)
 const KEYBIND_STORAGE_KEY = 'tanke-s3-keybinds-v1';
+const ADS_MODE_STORAGE_KEY = 'tanke-s3-ads-mode-v1';
 const SLIDE_MODE_STORAGE_KEY = 'tanke-s3-slide-mode-v1';
 const VOLUME_STORAGE_KEY = 'tanke-s3-volume-v1';
 
@@ -160,6 +160,27 @@ function formatKeyCode(code) {
 let keybinds = loadKeybinds();
 let listeningAction = null;
 
+function loadAdsMode() {
+  try {
+    const raw = localStorage.getItem(ADS_MODE_STORAGE_KEY);
+    if (raw === 'toggle' || raw === 'hold') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'hold';
+}
+
+function saveAdsMode(mode) {
+  try {
+    localStorage.setItem(ADS_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let adsMode = loadAdsMode(); // 'hold' | 'toggle'
+let adsToggled = false;
+
 function loadSlideMode() {
   try {
     const raw = localStorage.getItem(SLIDE_MODE_STORAGE_KEY);
@@ -218,14 +239,10 @@ const app = {
   },
   // 3v3 Arenas default rosters (0..2 Blue team, 3..5 Red team)
   arenaHumanIndex: null, // null | 0..5 (at most 1 human-controlled tank in 3v3)
-  teamRanks: ['', ''],
+  teamRanks: ['gold', 'gold'],
   squads: [
-    { team: 0, hero: 'wraith', weapon: 'r99', botId: 'rusher' },
-    { team: 0, hero: 'gibraltar', weapon: 'peacekeeper', botId: 'tactical' },
-    { team: 0, hero: 'bloodhound', weapon: 'hemlok', botId: 'marksman' },
-    { team: 1, hero: 'ash', weapon: 'hemlok', botId: 'rusher' },
-    { team: 1, hero: 'bangalore', weapon: 'devotion', botId: 'tactical' },
-    { team: 1, hero: 'rampart', weapon: 'sentinel', botId: 'marksman' },
+    ...gold.meta.lineup.map((s) => ({ team: 0, hero: s.hero, weapon: s.weapon })),
+    ...gold.meta.lineup.map((s) => ({ team: 1, hero: s.hero, weapon: s.weapon })),
   ],
   bots: [],
   botMems: [],
@@ -243,7 +260,6 @@ const app = {
   modalDirty: false,
   pausedBeforeModal: false,
 };
-const defaultLineup = app.squads.map(({ hero, weapon }) => ({ hero, weapon }));
 
 // Input State (Human P0 in Range mode or controlled tank in 3v3)
 const held = new Set();
@@ -259,6 +275,7 @@ const latched = {
 const pointer = {
   active: false,
   down: false,
+  adsDown: false,
   clientX: 0,
   clientY: 0,
   world: null,
@@ -414,8 +431,9 @@ function updateRangeWeaponStats() {
   const empSec = +(w.emptyReloadTicks * dt).toFixed(3);
   const magStr = `${w.magSize}发 · ${tacSec}s / ${empSec}s`;
 
-  const movePct = Math.round((w.fireMoveMult ?? 1) * 100);
-  const movePx = Math.round(walkSpeed * (w.fireMoveMult ?? 1));
+  const adsMult = w.adsMoveMult ?? w.fireMoveMult ?? 1;
+  const movePct = Math.round(adsMult * 100);
+  const movePx = Math.round(walkSpeed * adsMult);
   const moveStr = `${movePx} px/s (${movePct}%)`;
   const mechStr = WEAPON_PERKS[w.id]?.mech || '精准射击';
 
@@ -451,6 +469,8 @@ function openLoadoutModal(slotIdx, kind = 'hero') {
     app.paused = true;
     held.clear();
     pointer.down = false;
+    pointer.adsDown = false;
+    adsToggled = false;
     syncPauseUI();
   }
   loadoutModal.hidden = false;
@@ -519,7 +539,7 @@ function heroDetails(h) {
       tactical = `以 ${p.snareSpeed} px/s 掷出，最远 540 px。掠过车身外 16 px 内可直接束缚。撞墙或到达射程后布防 ${sec(p.snareArmTicks)}，捕捉半径 ${p.snareRadius} px 内最近的一名敌人。目标被限制在该半径内 ${sec(p.snareDurationTicks)}，相位可解除。`;
       break;
     case 'gibraltar':
-      passive = `正面 ${p.gunShieldArcDeg}° 的枪盾优先吸收 ${p.gunShieldHp} 点伤害，溢出伤害正常结算。枪盾最后受击 ${sec(p.gunShieldRegenTicks)} 后回满。冲刺和打药时停用。`;
+      passive = `仅在右键开镜时展开正面 ${p.gunShieldArcDeg}° 枪盾，优先吸收 ${p.gunShieldHp} 点伤害，溢出伤害正常结算。枪盾最后受击 ${sec(p.gunShieldRegenTicks)} 后回满。收镜、换弹、打药或相位时收起。`;
       tactical = `在脚下部署半径 ${p.domeRadius} px 的固定穹顶，持续 ${sec(p.domeDurationTicks)}。穹顶边界双向挡住敌我子弹，双方可进出，内部仍可相互射击。`;
       break;
     case 'bangalore':
@@ -576,21 +596,31 @@ function weaponDetails(w) {
     : w.pellets > 1
       ? '无距离伤害衰减，由 9 颗弹丸散布角随距离自然衰减。'
       : '无距离伤害衰减。';
-  const speed = +(move.walkSpeed * w.fireMoveMult).toFixed(2);
-  const bloom = w.bloomPerShotDeg;
+  const adsMult = w.adsMoveMult ?? w.fireMoveMult ?? 1;
+  const speed = +(move.walkSpeed * adsMult).toFixed(2);
+  const hipBase = w.hipBaseSpreadDeg ?? w.baseSpreadDeg ?? 0;
+  const adsBase = w.adsBaseSpreadDeg ?? w.baseSpreadDeg ?? 0;
+  const hipBloom = w.hipBloomPerShotDeg ?? 0;
+  const adsBloom = w.adsBloomPerShotDeg ?? 0;
+  const hipMax = w.hipMaxBloomDeg ?? 0;
+  const adsMax = w.adsMaxBloomDeg ?? 0;
   const pat = w.recoilPatternDeg;
-  const fireWindow = rate => Math.min((isBurst ? w.burstIntervalTicks : Math.round(60 * RULES.tickRate / rate)) + 3, 9);
+  const adsIn = w.adsInTicks ?? 5;
+  const adsOut = w.adsOutTicks ?? 3;
   let special = '';
   if (isBurst) {
     const cycleTicks = w.burstIntervalTicks * (w.burstCount - 1) + w.burstDelayTicks;
     special = `点按一次自动打出 ${w.burstCount} 发（组内间隔 ${w.burstIntervalTicks} 步 / ${sec(w.burstIntervalTicks)}），组间停顿 ${w.burstDelayTicks} 步 / ${sec(w.burstDelayTicks)}，整轮 ${cycleTicks} 步（${sec(cycleTicks)}）。按住可自动续轮，打药、换弹、相位或空仓会中断。`;
   } else if (w.id === 'peacekeeper') {
-    special = `有弹且射击冷却结束时，停止奔跑可在 ${w.chokeChargeSec} s 内收束，半角 ±${w.spreadHalfDeg}° → ±${w.chokeMinHalfDeg}°。奔跑、打药或相位中，满收束在 ${w.chokeDecaySec} s 内消退。开枪或换弹立即清空。弹丸角度为半角 × ${w.pelletOffsets.join(' / ')}，再独立叠加基础散布。`;
+    special = `右键开镜（进度 ≥ 85%）且有弹就绪时，可在 ${w.chokeChargeSec} s 内收束，半角 ±${w.spreadHalfDeg}° → ±${w.chokeMinHalfDeg}°。收镜、换弹、打药或相位中，满收束在 ${w.chokeDecaySec} s 内消退。开枪或换弹立即清空。腰射保持 100% 步速与固定 9 弹丸扇面。`;
   } else if (w.id === 'sentinel') {
     special = `${detailKey('chargeWeapon')} 引导 ${sec(w.ampChargeTicks)}，完成消耗 ${w.ampCellCost} 小电${w.ampReloadsMag ? '并补满弹匣' : ''}，伤害升至 ${w.ampedDamage}。持续 ${sec(w.ampDurationTicks)}，每发额外扣 ${sec(w.ampDrainPerShotTicks)}。空仓也能充能，可打断换弹。充能时移速为步行的 ${pct(move.healMult)}，开火、换弹、治疗、施放技能或按 ${detailKey('cancelHeal')} 取消。`;
   } else if (w.id === 'devotion') {
     special = `有弹且可射击时，按住开火 ${w.spinUpSec} s 线性升至 ${w.rpmMax} RPM。松开或无法射击时降速，从满速回落到 ${w.rpmMin} RPM 需 ${w.spinDownSec} s。`;
   }
+  const spreadDesc = w.pellets > 1
+    ? `腰射固定 9 弹丸 ±${w.spreadHalfDeg}° 扇面（单丸抖动 ±${hipBase}°）；右键开镜后抖动收窄至 ±${adsBase}° 并可充能收束至 ±${w.chokeMinHalfDeg}°。`
+    : `腰射随机散布 ±${hipBase}°${hipBloom ? `（每发 +${hipBloom}°，上限 ±${+(hipBase + hipMax).toFixed(2)}°，引擎随机不可控）` : '（纯随机不可控）'}；开镜散布 ±${adsBase}°${adsBloom ? `（每发 +${adsBloom}°，上限 ±${+(adsBase + adsMax).toFixed(2)}°，松开每秒恢复 ${w.bloomDecayDegPerSec}°）` : '（无连射扩散）'}。`;
   return `
     <dl class="detail-values">
       <div><dt>${w.pellets > 1 ? '弹丸 × 伤害' : isBurst ? '单轮伤害' : w.ampedDamage ? '伤害 / 增幅' : '单发伤害'}</dt><dd>${damage}</dd></div>
@@ -610,12 +640,12 @@ function weaponDetails(w) {
     <dl class="detail-pairs">
       <dt>换弹</dt><dd>${sec(w.reloadTicks)}</dd>
       <dt>空仓换弹</dt><dd>${sec(w.emptyReloadTicks)}</dd>
-      <dt>开火移速</dt><dd>${speed} px/s</dd>
-      <dt>步速占比</dt><dd>${pct(w.fireMoveMult)}</dd>
+      <dt>腰射 / 开镜移速</dt><dd>${move.walkSpeed} / ${speed} px/s (${pct(adsMult)})</dd>
+      <dt>开镜 / 收镜</dt><dd>${sec(adsIn)} / ${sec(adsOut)}</dd>
     </dl>
-    <p>开火转速 ${move.maxTurnRadPerSec}→${move.fireTurnRadPerSec} rad/s，后退再 ×${move.backMult}。开火减速窗口 ${sec(fireWindow(w.rpm))}${w.rpmMax ? `→${sec(fireWindow(w.rpmMax))}` : ''}。切枪 ${sec(w.swapTicks)}（单枪模式禁用）。</p>
-    <h4>散布与后坐力</h4>
-    <p>基础散布 ±${w.baseSpreadDeg}°。${bloom ? `每发增加 ${bloom}°，额外上限 ${w.maxBloomDeg}°，最大 ±${+(w.baseSpreadDeg + w.maxBloomDeg).toFixed(2)}°。松开后每秒恢复 ${w.bloomDecayDegPerSec}°。` : '无连射扩散，横向后坐力为 0°。'}</p>
+    <p>腰射开火保持 100% 步行移速（无法奔跑），右键开镜按枪类衰减移速。开火/开镜转速 ${move.maxTurnRadPerSec}→${move.fireTurnRadPerSec} rad/s，后退再 ×${move.backMult}。切枪 ${sec(w.swapTicks)}（单枪模式禁用）。</p>
+    <h4>双散布与后坐力</h4>
+    <p>${spreadDesc}</p>
     ${pat.length > 1 ? `<p>横向后坐每 ${pat.length} 发循环，连续 ${sec(6)} 未出弹后重置，按 20°/s 回正。</p>
       <p class="detail-pattern">每发偏角（°，负左正右）<br>${pat.join('　')}</p>` : ''}`;
 }
@@ -708,14 +738,29 @@ function handleDetailPointer(e) {
   }
 }
 
+function renderRankBars() {
+  document.querySelectorAll('.team-rank-bar').forEach((bar, team) => {
+    const activeId = app.teamRanks[team];
+    const teamName = team === 0 ? '蓝队' : '红队';
+    bar.innerHTML = `<span class="rank-team-tag">${teamName}</span>` +
+      Object.entries(ranks).map(([id, rank]) => `
+        <button type="button" class="rank-btn" data-team="${team}" data-rank="${id}" aria-pressed="${activeId === id}" aria-label="${teamName}${rank.meta.name}">
+          <img src="./assets/ranks/${id}.png" alt=""><span>${rank.meta.name}</span>
+        </button>`).join('');
+  });
+}
+
 function renderArenaBoard() {
+  renderRankBars();
   loadoutSquadBoard.innerHTML = app.squads.map((slot, i) => {
     const label = `${slot.team === 0 ? '蓝队' : '红队'} ${i % 3 + 1}`;
     const human = app.arenaHumanIndex === i;
+    const rankId = app.teamRanks[slot.team];
+    const rankName = ranks[rankId].meta.name;
     return `
       <section class="arena-slot" data-slot="${i}" aria-label="${label} 号">
         <div class="draft-card-head">${label}
-          <button type="button" class="roster-ctrl-btn${human ? ' human' : ''}" aria-pressed="${human}" aria-label="${label} 号切换手操">${human ? '手操' : ranks[app.teamRanks[slot.team]]?.meta.name ?? 'AI'}</button>
+          <button type="button" class="roster-ctrl-btn${human ? ' human' : ''}" aria-pressed="${human}" aria-label="${label} 号切换手操">${human ? '手操' : `<img class="ctrl-rank-icon" src="./assets/ranks/${rankId}.png" alt=""><span>${rankName}</span>`}</button>
         </div>
         <div class="slot-heroes">
           ${HERO_LIST.map(h => `
@@ -872,7 +917,7 @@ function syncKeybindUI() {
 
   setText(
     keybar,
-    `${moveStr} 自动奔跑 · 鼠标瞄准/左键开枪 · ${crouchL} 滑铲 · ${jumpL} 跳跃/艾许冲刺 · ${tacL} 技能 · ${reloadL} 换弹 · ${cellL}/${batL}/${medL} 打药 · ${cancelL} 取消`
+    `${moveStr} 自动奔跑 · 左键开枪/右键开镜 · ${crouchL} 滑铲 · ${jumpL} 跳跃/艾许冲刺 · ${tacL} 技能 · ${reloadL} 换弹 · ${cellL}/${batL}/${medL} 打药 · ${cancelL} 取消`
   );
 }
 
@@ -972,6 +1017,8 @@ function clearInputs() {
   slideToggled = false;
   slideObservedActive = false;
   slideTogglePendingTicks = 0;
+  adsToggled = false;
+  pointer.adsDown = false;
   healIntent = null;
   healIntentTicks = 0;
   healObservedActive = false;
@@ -1004,13 +1051,13 @@ function startNewMatch() {
       },
     ];
   } else {
-    app.bots = app.squads.map((s) => ranks[app.teamRanks[s.team]] ?? createBot(s.botId));
+    app.bots = app.squads.map((s) => ranks[app.teamRanks[s.team]]);
     app.botMems = app.squads.map(() => ({}));
     sidesSpec = app.squads.map((s) => ({
       team: s.team,
       hero: s.hero,
       weapons: [s.weapon],
-      botId: app.teamRanks[s.team] || s.botId,
+      botId: app.teamRanks[s.team],
       name: HEROES[s.hero]?.name || s.hero,
     }));
   }
@@ -1052,8 +1099,15 @@ function syncModeUI() {
     squadRows[i].row.classList.toggle('human', isH);
     squadRows[i].ctrlBtn.classList.toggle('human', isH);
     squadRows[i].ctrlBtn.setAttribute('aria-pressed', String(isH));
-    const rank = ranks[app.teamRanks[app.squads[i].team]];
-    setText(squadRows[i].ctrlBtn, isH ? '手操' : rank?.meta.name ?? 'AI');
+    const rankId = app.teamRanks[app.squads[i].team];
+    const rankName = ranks[rankId].meta.name;
+    const ctrlHtml = isH
+      ? '手操'
+      : `<img class="ctrl-rank-icon" src="./assets/ranks/${rankId}.png" alt=""><span>${rankName}</span>`;
+    if (squadRows[i].ctrlBtn.dataset.html !== ctrlHtml) {
+      squadRows[i].ctrlBtn.dataset.html = ctrlHtml;
+      squadRows[i].ctrlBtn.innerHTML = ctrlHtml;
+    }
   }
 }
 
@@ -1101,6 +1155,7 @@ function buildHumanAction(tank) {
   const strafe = clamp(-wx * sa + wy * ca, -1, 1);
 
   const fire = pointer.down;
+  const ads = adsMode === 'toggle' ? adsToggled : pointer.adsDown;
   if (fire) {
     healIntent = null;
     healIntentTicks = 0;
@@ -1118,7 +1173,7 @@ function buildHumanAction(tank) {
         const targetAngle = Math.atan2(dy, dx);
         const diff = wrapAngle(targetAngle - tank.angle);
         // The simulation advances the firing and reload timers before turning.
-        const firingTurn = tank.firingTicks > 1 || (
+        const firingTurn = tank.firingTicks > 1 || (tank.adsProgress ?? 0) >= 0.5 || (
           fire && !tank.phased && tank.tactical.phase !== 'windup' && !tank.heal && !tank.ampChannel &&
           tank.swapTicks <= 1 && tank.reloadTicks <= 1 &&
           (tank.reloadTicks === 1 || tank.weapons[tank.activeSlot].ammo > 0)
@@ -1140,6 +1195,7 @@ function buildHumanAction(tank) {
     strafe,
     turn,
     fire,
+    ads,
     reload: latched.reload,
     interact: latched.interact,
     melee: latched.melee,
@@ -1352,7 +1408,8 @@ function updateRangePlayerStrip(tank) {
   p0Hp.classList.toggle('low', hp / maxHp <= 0.35);
   setText($('p0VitalsNum'), `${Math.ceil(shield)}+${Math.ceil(hp)}`);
 
-  const st = (tank.state || 'walk').toLowerCase();
+  const rawSt = (tank.state || 'walk').toLowerCase();
+  const st = (rawSt === 'walk' && tank.ads) ? 'ads' : rawSt;
   const stEl = $('p0State');
   if (stEl.dataset.state !== st) stEl.dataset.state = st;
   setText(stEl, st.toUpperCase());
@@ -1477,7 +1534,8 @@ function updatePlayHud(tank) {
   const speed = alive ? Math.round(Math.hypot(tank.vx || 0, tank.vy || 0)) : 0;
   setText($('hudSpeed'), `${speed} px/s`);
 
-  const st = alive ? (tank.state || 'walk').toLowerCase() : 'ko';
+  const rawSt = alive ? (tank.state || 'walk').toLowerCase() : 'ko';
+  const st = (rawSt === 'walk' && tank.ads) ? 'ads' : rawSt;
   const stEl = $('hudState');
   if (stEl.dataset.state !== st) stEl.dataset.state = st;
   setText(stEl, st.toUpperCase());
@@ -1733,19 +1791,22 @@ function wireEvents() {
     openLoadoutModal(0);
   });
   $('btnLoadoutRandom').addEventListener('click', () => randomizeArenaSquads());
-  document.querySelectorAll('.arena-ranks select').forEach((select, team) => {
-    for (const [id, rank] of Object.entries(ranks)) select.add(new Option(rank.meta.name, id));
-    select.addEventListener('change', () => {
-      app.teamRanks[team] = select.value;
-      const lineup = ranks[select.value]?.meta.lineup;
-      for (let i = 0; i < 3; i++) {
-        const index = team * 3 + i;
-        Object.assign(app.squads[index], lineup ? lineup[i] : defaultLineup[index]);
-      }
-      app.modalDirty = true;
-      syncAllLoadoutTriggers();
-      renderArenaBoard();
-    });
+  renderRankBars();
+  document.querySelector('.arena-ranks').addEventListener('click', (e) => {
+    const btn = e.target.closest('.rank-btn');
+    if (!btn) return;
+    const team = Number(btn.dataset.team);
+    const id = btn.dataset.rank;
+    const rank = ranks[id];
+    if (!rank) return;
+    app.teamRanks[team] = id;
+    const lineup = rank.meta.lineup;
+    for (let i = 0; i < 3; i++) {
+      Object.assign(app.squads[team * 3 + i], lineup[i]);
+    }
+    app.modalDirty = true;
+    syncAllLoadoutTriggers();
+    renderArenaBoard();
   });
   loadoutSquadBoard.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
@@ -1901,15 +1962,36 @@ function wireEvents() {
   $('btnResetKeys').addEventListener('click', () => {
     keybinds = { ...DEFAULT_KEYBINDS };
     listeningAction = null;
+    adsMode = 'hold';
+    adsToggled = false;
+    pointer.adsDown = false;
     slideMode = 'hold';
     slideToggled = false;
     slideObservedActive = false;
     slideTogglePendingTicks = 0;
     saveKeybinds(keybinds);
+    saveAdsMode(adsMode);
     saveSlideMode(slideMode);
+    syncAdsModeUI();
     syncSlideModeUI();
     syncKeybindUI();
     updateHud();
+  });
+
+  $('adsHold').addEventListener('click', () => {
+    adsMode = 'hold';
+    adsToggled = false;
+    pointer.adsDown = false;
+    saveAdsMode(adsMode);
+    syncAdsModeUI();
+  });
+
+  $('adsToggle').addEventListener('click', () => {
+    adsMode = 'toggle';
+    adsToggled = false;
+    pointer.adsDown = false;
+    saveAdsMode(adsMode);
+    syncAdsModeUI();
   });
 
   $('slideHold').addEventListener('click', () => {
@@ -1939,11 +2021,16 @@ function wireEvents() {
   }, true);
 
   window.addEventListener('pointerdown', (e) => {
-    if (e.target !== canvas || e.button !== 0 || app.modalOpen) return;
+    if (e.target !== canvas || (e.button !== 0 && e.button !== 2) || app.modalOpen) return;
     pointer.active = true;
     pointer.clientX = e.clientX;
     pointer.clientY = e.clientY;
-    pointer.down = true;
+    if (e.button === 0) {
+      pointer.down = true;
+    } else if (e.button === 2) {
+      if (adsMode === 'toggle') adsToggled = !adsToggled;
+      else pointer.adsDown = true;
+    }
     if (document.activeElement && document.activeElement !== document.body) {
       document.activeElement.blur();
     }
@@ -1951,11 +2038,15 @@ function wireEvents() {
 
   window.addEventListener('pointerup', (e) => {
     if (e.button === 0) pointer.down = false;
+    if (e.button === 2) pointer.adsDown = false;
   }, true);
-  window.addEventListener('pointercancel', () => { pointer.down = false; }, true);
+  window.addEventListener('pointercancel', () => {
+    pointer.down = false;
+    pointer.adsDown = false;
+  }, true);
 
   // Let real controls handle their own clicks, then stop them below document.
-  const controls = 'button, a, input, select, .arena-ranks label, [role="button"]';
+  const controls = 'button, a, input, select, [role="button"]';
   document.body.addEventListener('click', (e) => e.stopImmediatePropagation());
   const captureMouse = (e) => {
     if (e.type.startsWith('pointer') && e.type !== 'pointermove') handleDetailPointer(e);
@@ -2113,7 +2204,13 @@ function toggleHealIntent(kind) {
     healIntent = kind;
     healIntentTicks = 0;
     healObservedActive = false;
+    adsToggled = false;
   }
+}
+
+function syncAdsModeUI() {
+  $('adsHold').setAttribute('aria-pressed', String(adsMode === 'hold'));
+  $('adsToggle').setAttribute('aria-pressed', String(adsMode === 'toggle'));
 }
 
 function syncSlideModeUI() {
@@ -2122,7 +2219,7 @@ function syncSlideModeUI() {
 }
 
 // Init
-const versionTag = S3_VERSION || 'v0.6';
+const versionTag = S3_VERSION || 'v0.7';
 document.title = `Apex Tanks · S3 ${versionTag}`;
 setText($('versionBadge'), `S3 · ${versionTag}`);
 const s2Switch = $('s2Switch');
@@ -2137,6 +2234,7 @@ if (volumePct === 0) {
 }
 buildSquadRows();
 buildKeybindDrawer();
+syncAdsModeUI();
 syncSlideModeUI();
 syncPauseUI();
 syncVolumeUI();

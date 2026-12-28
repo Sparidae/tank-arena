@@ -2281,7 +2281,28 @@ export function createRenderer(canvas) {
     ctx.rotate(tank.angle ?? 0);
     ctx.scale(scaleX, scaleY);
 
-    // Peacekeeper converging cyan choke guide lines from muzzle
+    // Subtle tactical ADS laser sight-line (shows live ADS posture for hand-play & spectators)
+    const adsP = clamp(tank.adsProgress ?? 0, 0, 1);
+    if (adsP > 0.35 && !isPhasing) {
+      const isAmpedSent = (weaponId === 'sentinel' || weaponId === 'sniper') && (tank.sentinelAmpTicks ?? 0) > 0;
+      const sightLen = (weaponId === 'sentinel' || weaponId === 'sniper')
+        ? (90 + adsP * 120)
+        : (weaponId === 'peacekeeper' || weaponId === 'shotgun')
+          ? (42 + adsP * 44)
+          : (50 + adsP * 68);
+      const sightCol = isAmpedSent ? '#38e8ff' : (weapon.color ?? '#57ccff');
+      ctx.save();
+      ctx.globalAlpha = (adsP - 0.25) * 0.42;
+      ctx.strokeStyle = sightCol;
+      ctx.lineWidth = adsP > 0.85 ? 1.8 : 1.2;
+      ctx.beginPath();
+      ctx.moveTo(28, 0);
+      ctx.lineTo(28 + sightLen, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Peacekeeper converging cyan choke guide lines from muzzle (ADS only)
     if (weaponId === 'peacekeeper' && (tank.choke ?? 0) > 0.04) {
       const choke = clamp(tank.choke, 0, 1);
       const wideHalf = weapon.spreadHalfDeg ?? 11.5;
@@ -2986,7 +3007,9 @@ export function createRenderer(canvas) {
     const rx = tank.x + Math.cos(realAngle) * aimDist;
     const ry = tank.y + Math.sin(realAngle) * aimDist;
 
-    // Dynamic spread gap (Peacekeeper choke narrows; automatic weapons bloom with tank.bloomDeg)
+    // Dynamic spread gap matching simulation's dual hipfire/ADS quadratic spread blend
+    const adsP = clamp(tank.adsProgress ?? 0, 0, 1);
+    const spreadBlend = adsP * adsP;
     let halfSpreadDeg;
     if (wId === 'peacekeeper') {
       const choke = clamp(tank.choke ?? 0, 0, 1);
@@ -2994,43 +3017,54 @@ export function createRenderer(canvas) {
       const tight = w.chokeMinHalfDeg ?? 2.2;
       halfSpreadDeg = wide + (tight - wide) * choke;
     } else {
-      halfSpreadDeg = (w.baseSpreadDeg ?? w.spreadDeg ?? 1.2) + (tank.bloomDeg ?? 0);
+      const hipBase = w.hipBaseSpreadDeg ?? w.baseSpreadDeg ?? w.spreadDeg ?? 1.2;
+      const adsBase = w.adsBaseSpreadDeg ?? w.baseSpreadDeg ?? w.spreadDeg ?? 0.3;
+      const hipMax = w.hipMaxBloomDeg ?? w.maxBloomDeg ?? 4.0;
+      const adsMax = w.adsMaxBloomDeg ?? w.maxBloomDeg ?? 1.5;
+      const curBase = hipBase + (adsBase - hipBase) * spreadBlend;
+      const curMax = hipMax + (adsMax - hipMax) * spreadBlend;
+      halfSpreadDeg = curBase + Math.min(tank.bloomDeg ?? 0, curMax);
     }
     const spreadRad = (halfSpreadDeg * Math.PI) / 180;
-    const spreadGap = clamp(5 + Math.tan(spreadRad) * aimDist * 0.62, 6, 44);
-    const tickLen = 8;
+    const spreadGap = clamp(4 + Math.tan(spreadRad) * aimDist * 0.65, 5, 58);
+    const tickLen = adsP >= 0.5 ? 7 : 9;
     const invS = 1 / Math.max(0.25, view.scale);
 
     const isSentinelAmped = wId === 'sentinel' && (tank.sentinelAmpTicks ?? 0) > 0;
     const isPkChoking = wId === 'peacekeeper' && (tank.choke ?? 0) > 0.12;
+    const isAds = adsP >= 0.5;
     const accentCol = isSentinelAmped ? '#38e8ff' : isPkChoking ? '#38e8ff' : (w.color ?? '#57ccff');
 
     ctx.save();
     // 1. Subtle mouse target guide dot at mouseWorld (shows desired aim while turret sweeps!)
     const mx = mouseWorld.x;
     const my = mouseWorld.y;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+    ctx.strokeStyle = isAds ? 'rgba(255, 255, 255, 0.50)' : 'rgba(255, 255, 255, 0.34)';
     ctx.lineWidth = 1.2 * invS;
     ctx.beginPath();
-    ctx.arc(mx, my, 4.5 * invS, 0, Math.PI * 2);
+    ctx.arc(mx, my, (isAds ? 3.5 : 4.5) * invS, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.beginPath();
     ctx.arc(mx, my, 1.4 * invS, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. Actual turret aim line from tank muzzle along realAngle
+    // 2. Actual turret aim line from tank muzzle along realAngle (crisper when ADSing)
     const muzzleDist = (tank.radius ?? 19) + 12;
-    ctx.strokeStyle = isSentinelAmped ? 'rgba(56, 232, 255, 0.28)' : 'rgba(255, 255, 255, 0.16)';
-    ctx.lineWidth = 1.3 * invS;
-    ctx.setLineDash([6 * invS, 6 * invS]);
+    ctx.strokeStyle = isSentinelAmped
+      ? 'rgba(56, 232, 255, 0.36)'
+      : isAds
+        ? 'rgba(255, 240, 175, 0.32)'
+        : 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = (isAds ? 1.5 : 1.2) * invS;
+    ctx.setLineDash(isAds ? [10 * invS, 5 * invS] : [6 * invS, 6 * invS]);
     ctx.beginPath();
     ctx.moveTo(tank.x + Math.cos(tank.angle ?? 0) * muzzleDist, tank.y + Math.sin(tank.angle ?? 0) * muzzleDist);
     ctx.lineTo(rx, ry);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 3. Dynamic reticle at (rx, ry) reflecting live turret sweep, recoil sway & bloom
+    // 3. Dynamic reticle at (rx, ry) reflecting live hipfire/ADS spread, recoil sway & bloom
     ctx.strokeStyle = INK;
     ctx.lineWidth = 3.4 * invS;
     ctx.beginPath();
@@ -3040,9 +3074,23 @@ export function createRenderer(canvas) {
     ctx.moveTo(rx, ry + spreadGap); ctx.lineTo(rx, ry + spreadGap + tickLen);
     ctx.stroke();
 
-    ctx.strokeStyle = (isSentinelAmped || (isPkChoking && (tank.choke ?? 0) > 0.85)) ? '#c2f5ff' : '#ffffff';
+    ctx.strokeStyle = (isSentinelAmped || (isPkChoking && (tank.choke ?? 0) > 0.85))
+      ? '#c2f5ff'
+      : isAds ? '#ffefad' : '#ffffff';
     ctx.lineWidth = 1.7 * invS;
     ctx.stroke();
+
+    // Subtle ADS sight ring around tight reticle when zoomed in
+    if (adsP > 0.25) {
+      ctx.save();
+      ctx.globalAlpha = (adsP - 0.25) * 0.72;
+      ctx.strokeStyle = accentCol;
+      ctx.lineWidth = 1.3 * invS;
+      ctx.beginPath();
+      ctx.arc(rx, ry, spreadGap + 3 * invS, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Crisp pixel center dot
     const dot = Math.max(2, 2.2 * invS);

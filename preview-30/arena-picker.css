@@ -8,31 +8,80 @@
 .arena-ranks { display: none; }
 .is-3v3 .arena-ranks {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 42px;
+  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
 }
-.arena-ranks label {
+.team-rank-bar {
   --team: var(--blue);
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  color: var(--team);
-  font-size: 16px;
-  font-weight: 800;
-}
-.arena-ranks label + label { --team: var(--red); }
-.arena-ranks select {
+  grid-template-columns: auto repeat(6, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 5px;
   min-width: 0;
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--team) 62%, #19212e);
-  border-radius: 5px;
-  background: color-mix(in srgb, var(--team) 12%, #10151e);
-  color: #f2f6ff;
-  color-scheme: dark;
 }
-.arena-ranks select:hover { border-color: var(--team); }
+.team-rank-bar.red {
+  --team: var(--red);
+  grid-column: 3;
+}
+.rank-team-tag {
+  display: grid;
+  place-items: center;
+  padding-right: 4px;
+  color: var(--team);
+  font-size: 15px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.rank-btn {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 5px 2px 4px;
+  border: 1px solid color-mix(in srgb, var(--team) 38%, #1e293b);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--team) 9%, #111722);
+  color: #cbd8ec;
+  font: 700 12px/1.1 var(--numeric);
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+.rank-btn img {
+  display: block;
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px #0009);
+}
+.rank-btn:hover {
+  border-color: #eff4ff;
+  color: #fff;
+  background: color-mix(in srgb, var(--team) 18%, #182233);
+}
+.rank-btn[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: #453719;
+  color: var(--gold);
+  box-shadow: 0 0 8px #ffcf4538;
+}
+.rank-btn:focus-visible { outline: 2px solid #94e7ff; outline-offset: 0; z-index: 1; }
+.arena-slot .roster-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.ctrl-rank-icon {
+  display: block;
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+}
 .is-3v3 .squad-board {
   grid-template-columns: repeat(3, minmax(0, 1fr)) 26px repeat(3, minmax(0, 1fr));
   gap: 8px;
@@ -239,7 +288,9 @@
 
 @media (max-width: 1090px) {
   .loadout-backdrop.is-3v3 .loadout-modal { gap: 9px; padding: 10px; }
-  .is-3v3 .arena-ranks { gap: 28px; }
+  .is-3v3 .arena-ranks { grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr); gap: 6px; }
+  .rank-btn img { width: 26px; height: 26px; }
+  .rank-btn { font-size: 11px; padding: 4px 1px 3px; }
   .is-3v3 .squad-board { grid-template-columns: repeat(3, minmax(0, 1fr)) 16px repeat(3, minmax(0, 1fr)); gap: 6px; }
   .arena-slot { padding: 4px; gap: 5px; }
   .slot-weapons button { font-size: 13px; }
@@ -250,8 +301,9 @@
   .slot-weapons span { display: none; }
 }
 @media (max-width: 740px) {
-  .is-3v3 .arena-ranks { gap: 12px; }
-  .arena-ranks label { font-size: 14px; gap: 6px; }
+  .is-3v3 .arena-ranks { grid-template-columns: 1fr; gap: 8px; }
+  .team-rank-bar.red { grid-column: auto; }
+  .rank-team-tag { font-size: 13px; }
   .is-3v3 .loadout-head, .is-3v3 .loadout-actions { gap: 4px; }
   .is-3v3 .loadout-title { font-size: 15px; letter-spacing: 0; }
   .is-3v3 .loadout-actions button { padding-inline: 6px; font-size: 14px; }
@@ -264,7 +316,8 @@
   .slot-weapons button { height: 28px; }
 }
 @media (width < 590px) {
-  .arena-ranks label { grid-template-columns: 1fr; gap: 4px; }
+  .rank-btn span { font-size: 10.5px; }
+  .rank-btn img { width: 22px; height: 22px; }
   .loadout-backdrop { padding: 8px; }
   .loadout-modal { width: 100%; padding: 10px; gap: 10px; }
   .loadout-head { gap: 4px; }

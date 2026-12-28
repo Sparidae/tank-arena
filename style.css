@@ -710,6 +710,7 @@ button:focus-visible, select:focus-visible, input:focus-visible {
 }
 
 .state-badge[data-state="sprint"] { color: #74d4ff; background: #142736; border-color: #285678; }
+.state-badge[data-state="ads"] { color: #ffefad; background: #2d2514; border-color: #8c6f27; }
 .state-badge[data-state="slide"] { color: var(--gold); background: #2c2413; border-color: #6b5622; }
 .state-badge[data-state="air"] { color: var(--purple); background: #251a34; border-color: #5a3c82; }
 .state-badge[data-state="heal"] { color: var(--green); background: #132c25; border-color: #286955; }

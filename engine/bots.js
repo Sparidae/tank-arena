@@ -361,6 +361,7 @@ function decideArchetype(obs, mem, cfg) {
     strafe: 0,
     turn: 0,
     fire: false,
+    ads: false,
     reload: false,
     weapon: null,
     slide: false,
@@ -510,7 +511,7 @@ function decideArchetype(obs, mem, cfg) {
     action.reload = true;
   }
 
-  // 5. Aim & Fire (with weapon-specific mastery: PK choke, Flatline burst, Devotion spin)
+  // 5. Aim, ADS & Fire (with weapon-specific mastery: ADS spread, PK ADS choke, Devotion spin, Gibraltar Gun Shield)
   let aimAngle = self.angle;
   const domeBlocked = enemy ? isBlockedByDome(self, enemy.x, enemy.y, obs.fields) : false;
 
@@ -523,8 +524,36 @@ function decideArchetype(obs, mem, cfg) {
     const aimErr = Math.abs(angleDiff(self.angle, aimAngle));
     const maxFireErr = wCfg.id === 'peacekeeper' ? 0.22 : wCfg.id === 'sentinel' ? 0.07 : 0.14;
 
-    // Peacekeeper: wait briefly for choke at mid-range (210-390px) for tight pellet cluster
-    const pkWaitChoke = wCfg.id === 'peacekeeper' && enemyDist > 210 && enemyDist < 390 && (self.choke || 0) < 0.48;
+    const adsThresh =
+      wCfg.id === 'sentinel' ? 100
+        : wCfg.id === 'devotion' ? 135
+          : wCfg.id === 'hemlok' ? 145
+            : wCfg.id === 'peacekeeper' ? 165
+              : 210;
+    const gibbyShieldAds =
+      flags.heroes &&
+      self.heroId === 'gibraltar' &&
+      (self.gunShield || 0) > 0 &&
+      enemyDist < 540;
+    const canAdsNow =
+      !wantHeal &&
+      !wantCharge &&
+      !self.phased &&
+      !enemy.phased &&
+      self.reloadTicks === 0 &&
+      self.swapTicks === 0 &&
+      hasDirectLos &&
+      !domeBlocked &&
+      enemyDist <= wCfg.range * 1.02;
+
+    if (canAdsNow && (enemyDist > adsThresh || gibbyShieldAds)) {
+      action.ads = true;
+    }
+
+    // Peacekeeper: wait briefly for ADS choke at mid-range (210-390px) for tight pellet cluster
+    const pkWaitChoke = action.ads && wCfg.id === 'peacekeeper' && enemyDist > 210 && enemyDist < 390 && (self.choke || 0) < 0.48;
+    // Sentinel: wait for ADS to finish so we don't waste a bolt on wide hipfire spread
+    const sniperWaitAds = action.ads && wCfg.id === 'sentinel' && (self.adsProgress || 0) < 0.88;
     // Devotion: once spinning up, hold fire smoothly even at wider aim tolerance
     const devoErr = wCfg.id === 'devotion' && (self.spin || 0) > 0.25 ? 0.19 : maxFireErr;
 
@@ -536,12 +565,13 @@ function decideArchetype(obs, mem, cfg) {
       hasDirectLos &&
       !domeBlocked &&
       !pkWaitChoke &&
+      !sniperWaitAds &&
       aimErr <= devoErr &&
       enemyDist <= wCfg.range * 1.02
     ) {
       action.fire = true;
     }
-    action.turn = turnToward(self.angle, aimAngle, action.fire);
+    action.turn = turnToward(self.angle, aimAngle, action.fire || (self.adsProgress || 0) >= 0.5);
   } else if (mem.lastEnemy) {
     aimAngle = Math.atan2(mem.lastEnemy.y - self.y, mem.lastEnemy.x - self.x);
     action.turn = turnToward(self.angle, aimAngle, false);
@@ -659,6 +689,7 @@ function decideArchetype(obs, mem, cfg) {
   }
 
   if (wantSprint && !action.fire && !wantHeal) {
+    action.ads = false;
     if (!enemy) {
       action.turn = turnToward(self.angle, moveTargetAngle);
     }
@@ -687,10 +718,16 @@ function decideArchetype(obs, mem, cfg) {
   if (wantHeal) {
     action.heal = wantHeal;
     action.fire = false;
+    action.ads = false;
   }
 
   if (wantCharge) {
     action.fire = false;
+    action.ads = false;
+  }
+
+  if (action.reload || self.reloadTicks > 0 || self.phased) {
+    action.ads = false;
   }
 
   return action;
