@@ -37,7 +37,113 @@ export function dist(x1, y1, x2, y2) {
   return Math.hypot(x2 - x1, y2 - y1);
 }
 
+function arcNormDelta(ang, a0) {
+  let d = (ang - a0) % (Math.PI * 2);
+  if (d < 0) d += Math.PI * 2;
+  return d;
+}
+
+function clampAngleToArc(ang, a0, a1) {
+  const span = a1 - a0;
+  const d = arcNormDelta(ang, a0);
+  if (d <= span) return ang;
+  return (d - span) <= (Math.PI * 2 - d) ? a1 : a0;
+}
+
+function arcClosestCenter(px, py, s) {
+  const ang = clampAngleToArc(Math.atan2(py - s.cy, px - s.cx), s.a0, s.a1);
+  return { x: s.cx + Math.cos(ang) * s.r, y: s.cy + Math.sin(ang) * s.r, ang };
+}
+
+function segmentCircleRoots(x1, y1, x2, y2, cx, cy, r) {
+  if (r <= 0) return null;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const a = dx * dx + dy * dy;
+  if (a < 1e-12) return null;
+  const fx = x1 - cx;
+  const fy = y1 - cy;
+  const b = 2 * (fx * dx + fy * dy);
+  const c = fx * fx + fy * fy - r * r;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return null;
+  const sd = Math.sqrt(disc);
+  return [(-b - sd) / (2 * a), (-b + sd) / (2 * a)];
+}
+
+function segmentArcHit(x1, y1, x2, y2, s) {
+  const halfT = (s.thickness || 24) * 0.5;
+  const maxR = s.r + halfT;
+  if ((x1 < s.cx - maxR && x2 < s.cx - maxR) || (x1 > s.cx + maxR && x2 > s.cx + maxR) ||
+      (y1 < s.cy - maxR && y2 < s.cy - maxR) || (y1 > s.cy + maxR && y2 > s.cy + maxR)) {
+    return null;
+  }
+
+  // Start point already inside thick arc
+  const c0 = arcClosestCenter(x1, y1, s);
+  if (distSq(x1, y1, c0.x, c0.y) <= halfT * halfT) {
+    return { t: 0, x: x1, y: y1, nx: 0, ny: 0 };
+  }
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const span = s.a1 - s.a0;
+  let best = null;
+
+  const tryCircleBand = (rad, normalSign) => {
+    const roots = segmentCircleRoots(x1, y1, x2, y2, s.cx, s.cy, rad);
+    if (!roots) return;
+    for (let k = 0; k < 2; k++) {
+      const t = roots[k];
+      if (t < 0 || t > 1 || (best && t >= best.t)) continue;
+      const hx = x1 + dx * t;
+      const hy = y1 + dy * t;
+      const ang = Math.atan2(hy - s.cy, hx - s.cx);
+      if (arcNormDelta(ang, s.a0) <= span + 1e-6) {
+        best = {
+          t,
+          x: hx,
+          y: hy,
+          nx: Math.cos(ang) * normalSign,
+          ny: Math.sin(ang) * normalSign,
+        };
+      }
+    }
+  };
+
+  tryCircleBand(s.r + halfT, 1);
+  if (s.r > halfT + 1e-3) tryCircleBand(s.r - halfT, -1);
+
+  // Round endcaps at a0 and a1
+  for (const endAng of [s.a0, s.a1]) {
+    const ex = s.cx + Math.cos(endAng) * s.r;
+    const ey = s.cy + Math.sin(endAng) * s.r;
+    const roots = segmentCircleRoots(x1, y1, x2, y2, ex, ey, halfT);
+    if (!roots) continue;
+    for (let k = 0; k < 2; k++) {
+      const t = roots[k];
+      if (t < 0 || t > 1 || (best && t >= best.t)) continue;
+      const hx = x1 + dx * t;
+      const hy = y1 + dy * t;
+      const inv = 1 / Math.max(halfT, 1e-6);
+      best = { t, x: hx, y: hy, nx: (hx - ex) * inv, ny: (hy - ey) * inv };
+    }
+  }
+
+  return best;
+}
+
 export function closestPointOnShape(px, py, s) {
+  if (s.shape === 'arc') {
+    const halfT = (s.thickness || 24) * 0.5;
+    const c = arcClosestCenter(px, py, s);
+    const dx = px - c.x;
+    const dy = py - c.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= halfT * halfT) return { x: px, y: py };
+    const inv = halfT / Math.sqrt(d2);
+    return { x: c.x + dx * inv, y: c.y + dy * inv };
+  }
   if (s.shape === 'circle') {
     const dx = px - s.cx;
     const dy = py - s.cy;
@@ -72,6 +178,28 @@ export function resolveCircleRects(x, y, radius, rects, bounds = null) {
     if (rects) {
       for (let i = 0; i < rects.length; i++) {
         const r = rects[i];
+        if (r.shape === 'arc') {
+          const halfT = (r.thickness || 24) * 0.5;
+          const c = arcClosestCenter(cx, cy, r);
+          const dx = cx - c.x;
+          const dy = cy - c.y;
+          const minD = radius + halfT;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < minD * minD) {
+            if (d2 < 1e-10) {
+              cx = c.x + Math.cos(c.ang) * minD;
+              cy = c.y + Math.sin(c.ang) * minD;
+            } else {
+              const d = Math.sqrt(d2);
+              const push = minD - d;
+              cx += (dx / d) * push;
+              cy += (dy / d) * push;
+            }
+            hit = true;
+            moved = true;
+          }
+          continue;
+        }
         if (r.shape === 'circle') {
           const dx = cx - r.cx;
           const dy = cy - r.cy;
@@ -251,6 +379,9 @@ function segmentAabbHit(x1, y1, x2, y2, minX, maxX, minY, maxY) {
 }
 
 export function segmentRectHit(x1, y1, x2, y2, rect) {
+  if (rect.shape === 'arc') {
+    return segmentArcHit(x1, y1, x2, y2, rect);
+  }
   if (rect.shape === 'circle') {
     const h = segmentCircleHit(x1, y1, x2, y2, rect.cx, rect.cy, rect.r);
     if (!h) return null;

@@ -385,11 +385,11 @@ export function createMatch({
   return state;
 }
 
-// Rebuild only when the physical layout changes. Glass blocks projectiles but not sight.
+// Rebuild only when the physical layout changes. Glass (transparent walls & glass barriers) blocks projectiles but not sight.
 function refreshBarriers(state) {
   const { walls, covers, barriers } = state.map;
   const closed = barriers.filter(b => b.hp > 0 && !b.open);
-  state.visionWalls = walls.concat(closed.filter(b => b.kind === 'door'));
+  state.visionWalls = walls.filter(w => !w.transparent).concat(closed.filter(b => b.kind === 'door'));
   state.projectileWalls = walls.concat(closed);
   state.solidRects = state.projectileWalls.concat(covers);
 }
