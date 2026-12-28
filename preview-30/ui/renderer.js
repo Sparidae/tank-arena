@@ -700,7 +700,7 @@ export function createRenderer(canvas) {
     lastProcessedTick = -1;
   }
 
-  function syncViewport(mapW, mapH) {
+  function syncViewport(mapW, mapH, leftInset = 0) {
     const rectBounds = canvas.getBoundingClientRect();
     if (rectBounds.width < 2 || rectBounds.height < 2) return false;
     const cssW = rectBounds.width;
@@ -713,14 +713,15 @@ export function createRenderer(canvas) {
       canvas.height = targetH;
     }
 
-    // Fit full arena + S2 PAD dock frame cleanly inside viewport
+    // Fit full arena + S2 PAD dock frame cleanly inside viewport (respecting optional left loadout rack)
     const margin = 4;
-    const availW = Math.max(1, cssW - margin * 2);
+    const padLeft = Math.max(0, leftInset || 0);
+    const availW = Math.max(1, cssW - padLeft - margin * 2);
     const availH = Math.max(1, cssH - margin * 2);
     const totalW = mapW + PAD * 2;
     const totalH = mapH + PAD * 2;
     const scale = Math.min(availW / totalW, availH / totalH);
-    const offsetX = (cssW - mapW * scale) * 0.5;
+    const offsetX = padLeft + (cssW - padLeft - mapW * scale) * 0.5;
     const offsetY = (cssH - mapH * scale) * 0.5;
 
     view.scale = scale;
@@ -3071,34 +3072,10 @@ export function createRenderer(canvas) {
     const accentCol = isSentinelAmped ? '#38e8ff' : isPkChoking ? '#38e8ff' : (w.color ?? '#57ccff');
 
     ctx.save();
-    // 1. Aim target cursor at mouseWorld (high-contrast virtual gaming cursor when Pointer Locked; crisp guide dot otherwise)
+    // 1. Aim target guide dot at mouseWorld (when Pointer Locked, DOM #virtualCursor renders above both canvas & left rack)
     const mx = mouseWorld.x;
     const my = mouseWorld.y;
-    if (pointerLocked) {
-      const armIn = (isAds ? 3.5 : 4.5) * invS;
-      const armOut = (isAds ? 9.5 : 11) * invS;
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 3.2 * invS;
-      ctx.beginPath();
-      ctx.moveTo(mx - armOut, my); ctx.lineTo(mx - armIn, my);
-      ctx.moveTo(mx + armIn, my); ctx.lineTo(mx + armOut, my);
-      ctx.moveTo(mx, my - armOut); ctx.lineTo(mx, my - armIn);
-      ctx.moveTo(mx, my + armIn); ctx.lineTo(mx, my + armOut);
-      ctx.stroke();
-
-      ctx.strokeStyle = isAds ? '#ffcf45' : '#ffffff';
-      ctx.lineWidth = 1.6 * invS;
-      ctx.stroke();
-
-      ctx.fillStyle = INK;
-      ctx.beginPath();
-      ctx.arc(mx, my, 2.4 * invS, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = isAds ? '#ffcf45' : accentCol;
-      ctx.beginPath();
-      ctx.arc(mx, my, 1.4 * invS, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
+    if (!pointerLocked) {
       ctx.strokeStyle = isAds ? 'rgba(255, 255, 255, 0.50)' : 'rgba(255, 255, 255, 0.34)';
       ctx.lineWidth = 1.2 * invS;
       ctx.beginPath();
@@ -3254,7 +3231,7 @@ export function createRenderer(canvas) {
 
     const mapW = state.map.width || 2400;
     const mapH = state.map.height || 1440;
-    if (!syncViewport(mapW, mapH)) return;
+    if (!syncViewport(mapW, mapH, opts.leftInset || 0)) return;
 
     const viewMode = opts.viewMode ?? 'god';
     const showFov = opts.showFov !== false;

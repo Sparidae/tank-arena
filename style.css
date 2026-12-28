@@ -335,6 +335,187 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   cursor: none !important;
 }
 
+/* In-Range Left Loadout Rack */
+.range-rack {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 8px;
+  width: 126px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px;
+  background: rgba(15, 20, 29, 0.86);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(72, 88, 114, 0.5);
+  border-radius: 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.range-rack::-webkit-scrollbar {
+  display: none;
+}
+
+.range-rack-heroes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.rack-hero-btn {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 3px 2px 4px;
+  border-radius: 6px;
+  border: 1px solid #2f3a4d;
+  background: rgba(24, 30, 42, 0.9);
+  color: #cbd5e6;
+  transition: border-color .1s, background .1s, transform .1s;
+}
+
+.rack-hero-btn img {
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--hero-deep, #1c2230);
+  pointer-events: none;
+}
+
+.rack-hero-btn span {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  pointer-events: none;
+}
+
+.rack-hero-btn.active {
+  border-color: var(--hero-color, var(--gold));
+  background: color-mix(in srgb, var(--hero-color, #ffcf45) 18%, #151b26);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hero-color, #ffcf45) 45%, transparent);
+}
+
+.rack-hero-btn:hover,
+.rack-hero-btn.v-hover {
+  border-color: var(--gold);
+  background: rgba(54, 46, 22, 0.92);
+  color: #fff;
+}
+
+.range-rack-sep {
+  height: 1px;
+  background: rgba(94, 112, 140, 0.35);
+  margin: 1px 2px;
+  flex-shrink: 0;
+}
+
+.range-rack-weapons {
+  display: grid;
+  gap: 5px;
+}
+
+.rack-wep-btn {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 4px 4px 3px;
+  border-radius: 6px;
+  border: 1px solid #2f3a4d;
+  background: rgba(24, 30, 42, 0.9);
+  color: #cbd5e6;
+  transition: border-color .1s, background .1s;
+}
+
+.rack-wep-btn img {
+  width: 82px;
+  height: 24px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.rack-wep-btn span {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.rack-wep-btn.active {
+  border-color: var(--wep-color, var(--gold));
+  background: color-mix(in srgb, var(--wep-color, #38bdf8) 18%, #151b26);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wep-color, #38bdf8) 45%, transparent);
+}
+
+.rack-wep-btn:hover,
+.rack-wep-btn.v-hover {
+  border-color: var(--gold);
+  background: rgba(54, 46, 22, 0.92);
+  color: #fff;
+}
+
+@container battlefield (height < 390px) {
+  .range-rack { width: 112px; padding: 4px; gap: 4px; }
+  .rack-hero-btn { padding: 2px; }
+  .rack-hero-btn img { width: 26px; height: 26px; }
+  .rack-hero-btn span, .rack-wep-btn span { font-size: 9.5px; }
+  .rack-wep-btn { padding: 2px 3px; }
+  .rack-wep-btn img { width: 68px; height: 18px; }
+}
+
+@container battlefield (width < 560px) {
+  .range-rack { display: none; }
+}
+
+/* Virtual Cursor Overlay when Pointer Locked */
+.virtual-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  z-index: 12;
+  pointer-events: none;
+  will-change: transform;
+  color: #ffffff;
+  filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 1px #000);
+}
+
+.virtual-cursor svg {
+  width: 24px;
+  height: 24px;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.virtual-cursor svg circle {
+  fill: var(--gold);
+  stroke: none;
+}
+
+.virtual-cursor.is-ads,
+.virtual-cursor.over-rack {
+  color: var(--gold);
+}
+
+.virtual-cursor.over-rack svg {
+  transform: scale(1.12);
+}
+
 .pointer-lock-badge {
   position: absolute;
   top: 0;

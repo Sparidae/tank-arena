@@ -330,6 +330,10 @@ let healObservedActive = false;
 // DOM Refs
 const canvas = $('arena');
 const arenaWrap = $('arenaWrap');
+const rangeSideRack = $('rangeSideRack');
+const rangeRackHeroes = $('rangeRackHeroes');
+const rangeRackWeapons = $('rangeRackWeapons');
+const virtualCursorEl = $('virtualCursor');
 const workspace = $('workspace');
 const drawer = $('drawer');
 const keybindList = $('keybindList');
@@ -488,10 +492,176 @@ function updateRangeWeaponStats() {
   setText($('wSpecMech'), mechStr);
 }
 
+let rackHoverBtn = null;
+
+function swapRangeLoadoutInPlace() {
+  if (!isRangeMode() || !app.match || !app.match.tanks?.[0]) return;
+  const tank = app.match.tanks[0];
+  const hero = HEROES[app.rangePlayer.hero] || HERO_LIST[0];
+  const wCfg = WEAPONS[app.rangePlayer.weapon] || WEAPON_LIST[0];
+  const heroChanged = tank.heroId !== hero.id;
+  const wepChanged = tank.weapons?.[0]?.id !== wCfg.id;
+
+  if (heroChanged) {
+    tank.heroId = hero.id;
+    tank.name = `PLAYER · ${hero.name}`;
+    const gunShieldMax = (app.match.flags?.heroes && hero.id === 'gibraltar') ? (hero.params.gunShieldHp || 25) : 0;
+    tank.gunShield = gunShieldMax;
+    tank.maxGunShield = gunShieldMax;
+    tank.gunShieldRegenCd = 0;
+    tank.gunShieldActive = false;
+    tank.tactical = { phase: 'ready', ticksLeft: 0, totalTicks: 0 };
+    tank.phased = false;
+    tank.phaseTrail = [];
+    tank.dangerSense = false;
+    tank.dashCd = 0;
+    tank.dashTicks = 0;
+    tank.doubleTimeTicks = 0;
+    tank.doubleTimeCd = 0;
+  }
+
+  if (wepChanged) {
+    tank.weapons[0] = { id: wCfg.id, ammo: wCfg.magSize, magSize: wCfg.magSize };
+    tank.activeSlot = 0;
+    tank.reloadTicks = 0;
+    tank.reloadTotalTicks = 0;
+    tank.swapTicks = 0;
+    tank.swapTotalTicks = 0;
+    tank.fireCdSec = 0;
+    tank.fireCd = 0;
+    tank.burstRemaining = 0;
+    tank.firingTicks = 0;
+    tank.firing = false;
+    tank.recoilStep = 0;
+    tank.recoilResetTicks = 0;
+    tank.recoilOffsetDeg = 0;
+    tank.bloomDeg = 0;
+    tank.choke = 0;
+    tank.ampChannel = null;
+    tank.sentinelAmpTicks = 0;
+    tank.spin = 0;
+    tank.currentRpm = wCfg.rpm ?? 600;
+    tank.ads = false;
+    tank.adsProgress = 0;
+  }
+
+  tank.hp = tank.maxHp;
+  tank.shield = tank.maxShield;
+  tank.heal = null;
+  tank.healProgress = 0;
+  tank.supplies = { ...RULES.supplies };
+  healIntent = null;
+  healIntentTicks = 0;
+  healObservedActive = false;
+  syncAllLoadoutTriggers();
+  updateHud();
+}
+
+function applyRangeRackSelection(heroId, weaponId) {
+  let changed = false;
+  if (heroId && HEROES[heroId] && app.rangePlayer.hero !== heroId) {
+    app.rangePlayer.hero = heroId;
+    changed = true;
+  }
+  if (weaponId && WEAPONS[weaponId] && app.rangePlayer.weapon !== weaponId) {
+    app.rangePlayer.weapon = weaponId;
+    changed = true;
+  }
+  if (!changed) return;
+  swapRangeLoadoutInPlace();
+}
+
+function syncRangeSideRackUI() {
+  if (!rangeRackHeroes || !rangeRackWeapons) return;
+  for (const btn of rangeRackHeroes.querySelectorAll('button[data-hero]')) {
+    const on = btn.dataset.hero === app.rangePlayer.hero;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  }
+  for (const btn of rangeRackWeapons.querySelectorAll('button[data-weapon]')) {
+    const on = btn.dataset.weapon === app.rangePlayer.weapon;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  }
+}
+
+function buildRangeSideRack() {
+  if (!rangeRackHeroes || !rangeRackWeapons) return;
+  rangeRackHeroes.innerHTML = HERO_LIST.map((h) => `
+    <button type="button" class="rack-hero-btn" data-hero="${h.id}" aria-pressed="${app.rangePlayer.hero === h.id}" style="--hero-color:${h.color};--hero-deep:${h.palette?.[0] || '#1c2230'}">
+      <img src="./preview-30/portraits/${h.id}.png" alt="${h.name}">
+      <span>${h.name}</span>
+    </button>
+  `).join('');
+
+  rangeRackWeapons.innerHTML = WEAPON_LIST.map((w) => `
+    <button type="button" class="rack-wep-btn" data-weapon="${w.id}" aria-pressed="${app.rangePlayer.weapon === w.id}" style="--wep-color:${w.color || '#38bdf8'}">
+      <img src="./assets/weapons/${w.id}.png" alt="${w.shortName || w.name}">
+      <span>${w.shortName || w.name}</span>
+    </button>
+  `).join('');
+
+  rangeSideRack?.addEventListener('click', (e) => {
+    const btn = e.target.closest?.('button[data-hero], button[data-weapon]');
+    if (!btn) return;
+    btn.blur();
+    applyRangeRackSelection(btn.dataset.hero, btn.dataset.weapon);
+  });
+  syncRangeSideRackUI();
+}
+
+function isPointInRangeRack(clientX, clientY) {
+  if (!isRangeMode() || !rangeSideRack || rangeSideRack.hidden) return false;
+  const r = rangeSideRack.getBoundingClientRect();
+  return r.width > 0 && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+}
+
+function hitTestRangeRack(clientX, clientY) {
+  if (!isPointInRangeRack(clientX, clientY)) return null;
+  for (const btn of rangeSideRack.querySelectorAll('button[data-hero], button[data-weapon]')) {
+    const b = btn.getBoundingClientRect();
+    if (clientX >= b.left && clientX <= b.right && clientY >= b.top && clientY <= b.bottom) {
+      return btn;
+    }
+  }
+  return null;
+}
+
+function setRackVirtualHover(btn) {
+  if (rackHoverBtn === btn) return;
+  rackHoverBtn?.classList.remove('v-hover');
+  rackHoverBtn = btn;
+  rackHoverBtn?.classList.add('v-hover');
+}
+
+function updateVirtualCursorVisual() {
+  if (!virtualCursorEl) return;
+  const locked = document.pointerLockElement === canvas && isHumanActive();
+  if (!locked || !pointer.active) {
+    virtualCursorEl.hidden = true;
+    pointer.overRack = false;
+    setRackVirtualHover(null);
+    return;
+  }
+  const wr = arenaWrap.getBoundingClientRect();
+  const vx = clamp(pointer.clientX - wr.left, 0, wr.width);
+  const vy = clamp(pointer.clientY - wr.top, 0, wr.height);
+  virtualCursorEl.hidden = false;
+  virtualCursorEl.style.transform = `translate3d(${vx.toFixed(1)}px, ${vy.toFixed(1)}px, 0)`;
+  const inRack = isPointInRangeRack(pointer.clientX, pointer.clientY);
+  pointer.overRack = inRack;
+  setRackVirtualHover(inRack ? hitTestRangeRack(pointer.clientX, pointer.clientY) : null);
+  virtualCursorEl.classList.toggle('over-rack', inRack);
+  const humanIdx = getActiveHumanIndex();
+  const ht = humanIdx !== null ? app.match?.tanks?.[humanIdx] : null;
+  virtualCursorEl.classList.toggle('is-ads', !!ht?.ads);
+}
+
 function syncAllLoadoutTriggers() {
   syncHeroTrigger($('p0HeroBtn'), $('p0HeroImg'), $('p0HeroName'), app.rangePlayer.hero);
   syncWeaponTrigger($('p0WeaponBtn'), $('p0WeaponImg'), $('p0WeaponName'), app.rangePlayer.weapon);
   updateRangeWeaponStats();
+  syncRangeSideRackUI();
 
   for (let i = 0; i < squadRows.length; i++) {
     const ui = squadRows[i];
@@ -758,6 +928,10 @@ function showDetail(button, touch = false) {
 // The window input filter runs before controls receive their own pointer events.
 const detailSelector = 'button[data-hero], button[data-weapon]';
 function handleDetailPointer(e) {
+  if (document.pointerLockElement === canvas) {
+    hideDetail();
+    return;
+  }
   const button = e.target.closest?.(detailSelector);
   if (e.pointerType === 'touch') {
     if (e.type === 'pointerdown' && !itemDetails.contains(e.target)) {
@@ -1259,6 +1433,7 @@ function syncPointerLockUI() {
   arenaWrap.classList.toggle('pointer-locked', locked);
   const badge = $('pointerLockBadge');
   if (badge) badge.hidden = !locked;
+  updateVirtualCursorVisual();
   $('autoLockOn')?.setAttribute('aria-pressed', String(autoLockMouse));
   $('autoLockOff')?.setAttribute('aria-pressed', String(!autoLockMouse));
 }
@@ -1369,6 +1544,7 @@ function syncModeUI() {
 
   rangeStrip.hidden = !inRange;
   rangeWeaponStats.hidden = !inRange;
+  if (rangeSideRack) rangeSideRack.hidden = !inRange;
   arenaStrip.hidden = inRange;
   arenaTransport.hidden = inRange;
   playHud.hidden = !humanActive;
@@ -1441,7 +1617,7 @@ function buildHumanAction(tank) {
   const forward = clamp(wx * ca + wy * sa, -1, 1);
   const strafe = clamp(-wx * sa + wy * ca, -1, 1);
 
-  const fire = pointer.down || latched.fire;
+  const fire = !pointer.overRack && (pointer.down || latched.fire);
   const ads = adsMode === 'toggle' ? adsToggled : (pointer.adsDown || held.has(keybinds.ads));
   if (fire) {
     healIntent = null;
@@ -1450,7 +1626,7 @@ function buildHumanAction(tank) {
   }
 
   let turn = 0;
-  if (pointer.active) {
+  if (pointer.active && !pointer.overRack) {
     const world = renderer.screenToWorld(pointer.clientX, pointer.clientY);
     if (world && Number.isFinite(world.x) && Number.isFinite(world.y)) {
       pointer.world = world;
@@ -2012,11 +2188,15 @@ function frame(now) {
     }
     const barrierTarget = humanActive && !isRangeMode() && !app.match.done
       ? sim.nearbyBarrier(app.match, app.match.tanks[humanIdx]) : null;
+    const leftInset = (isRangeMode() && rangeSideRack && !rangeSideRack.hidden && rangeSideRack.offsetWidth > 0)
+      ? (rangeSideRack.offsetWidth + 14)
+      : 0;
     renderer.render(app.match, {
       viewMode: app.viewMode,
       showFov: true,
-      mouseWorld: humanActive ? pointer.world : null,
+      mouseWorld: humanActive && !pointer.overRack ? pointer.world : null,
       pointerLocked: humanActive && pointer.locked,
+      leftInset,
       showNames: true,
       isHumanP0: humanActive,
       humanIndex: humanIdx,
@@ -2024,6 +2204,7 @@ function frame(now) {
       interactKey: barrierTarget && formatKeyCode(keybinds.interact),
       meleeKey: barrierTarget && formatKeyCode(keybinds.melee),
     });
+    updateVirtualCursorVisual();
     updateHud();
   }
 
@@ -2461,6 +2642,7 @@ function wireEvents() {
       pointer.active = true;
       pointer.clientX = clamp(pointer.clientX + dx, rect.left + 2, rect.right - 2);
       pointer.clientY = clamp(pointer.clientY + dy, rect.top + 2, rect.bottom - 2);
+      updateVirtualCursorVisual();
       if (rightTrack.active && (e.buttons & 2)) rightTrack.moves++;
       if (pointer.down && (e.buttons & 1) === 0) pointer.down = false;
       if (pointer.adsDown && (e.buttons & 2) === 0) {
@@ -2484,6 +2666,13 @@ function wireEvents() {
   window.addEventListener('pointerdown', (e) => {
     const lockedOnCanvas = document.pointerLockElement === canvas;
     if ((!lockedOnCanvas && e.target !== canvas) || (e.button !== 0 && e.button !== 2) || app.modalOpen) return;
+    if (lockedOnCanvas && isPointInRangeRack(pointer.clientX, pointer.clientY)) {
+      if (e.button === 0) {
+        const hitBtn = hitTestRangeRack(pointer.clientX, pointer.clientY);
+        if (hitBtn) applyRangeRackSelection(hitBtn.dataset.hero, hitBtn.dataset.weapon);
+      }
+      return;
+    }
     if (!lockedOnCanvas) {
       pointer.active = true;
       pointer.clientX = e.clientX;
@@ -2726,6 +2915,7 @@ if (volumePct === 0) {
   audio.setMuted(true);
 }
 buildSquadRows();
+buildRangeSideRack();
 buildKeybindDrawer();
 syncAdsModeUI();
 syncSlideModeUI();

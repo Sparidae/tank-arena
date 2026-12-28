@@ -166,6 +166,18 @@
       <div class="arena-wrap" id="arenaWrap">
         <canvas id="arena"></canvas>
 
+        <!-- In-Range Left Loadout Rack (clickable with locked virtual cursor OR normal mouse) -->
+        <aside class="range-rack" id="rangeSideRack" aria-label="靶场快捷换人换枪">
+          <div class="range-rack-heroes" id="rangeRackHeroes"></div>
+          <div class="range-rack-sep" aria-hidden="true"></div>
+          <div class="range-rack-weapons" id="rangeRackWeapons"></div>
+        </aside>
+
+        <!-- High-contrast virtual cursor overlay (renders above canvas & side rack when Pointer Locked) -->
+        <div class="virtual-cursor" id="virtualCursor" hidden aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/><circle cx="12" cy="12" r="2"/></svg>
+        </div>
+
         <!-- Prominent Pointer Lock Active Frame Badge -->
         <div class="pointer-lock-badge" id="pointerLockBadge" hidden aria-live="polite">
           <svg aria-hidden="true"><use href="#i-lock"/></svg>
