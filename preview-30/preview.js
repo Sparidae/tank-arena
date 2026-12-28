@@ -2901,7 +2901,7 @@ function syncSlideModeUI() {
 }
 
 // Init
-const versionTag = S3_VERSION || 'v0.7.1';
+const versionTag = S3_VERSION || 'v0.7.2';
 document.title = `Apex Tanks · S3 ${versionTag}`;
 setText($('versionBadge'), `S3 · ${versionTag}`);
 const s2Switch = $('s2Switch');

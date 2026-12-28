@@ -1,12 +1,13 @@
-// Apex Tanks S3 v0.7 Studio-Master Audio Engine (30 Hz)
+// Apex Tanks S3 v0.7.2 Studio-Master Audio Engine (30 Hz)
 // Powered by official client-extracted dry Apex Legends studio masters in ./assets/sfx/
 // Features:
 //  - Deduplicated eager page-load fetch preload (browser-cacheable w/ version tag) +
 //    instant decode on AudioContext unlock (no jarring synth beeps while real WAVs load)
-//  - Hemlok: pre-wired 3-round burst engine (per-round trigger + 28ms voice ducking +
+//  - Hemlok: 3-round burst engine (per-round trigger + 28ms voice ducking +
 //    burst-followup global-limiter exemption + ±1.5% pitch jitter + ev.empty dual reload)
 //  - R-99: clean 1-tap r99-first (zero ghost shots) -> smg-loop on 2nd consecutive shot -> smg-tail
-//  - Devotion: crisp lmg single tap -> devotion-loop (0–1.48s 300→900 RPM + seamless 1.6187–2.8869s 900 RPM loop)
+//  - Devotion: Respawn multi-layer 1P/3P studio mix (Close + Mid + Dist + Startup turbine + Trigger) ->
+//    crisp lmg 1-tap (rate=1.0) crossfading into devotion-loop (5.22s ramp + 900 RPM) -> devotion-tail WindDown
 //  - Peacekeeper (choke-charge hum + choked shot lift) / Sentinel (normal & amped + 0.933× aligned charge)
 //  - Smooth local-loop heal channels (cell/battery steady mid-loops, medkit 7.92s) + completion tails
 //  - Movement foley: slide -> slide-loop (+0.22s delay, Ash dash excluded) -> slide-end, jump, land
@@ -31,6 +32,7 @@ const PRIORITY_SFX_NAMES = [
   'sentinel-amp',
   'lmg',
   'devotion-loop',
+  'devotion-tail',
   'hit-flesh',
   'hit-shield',
   'shield-crack',
@@ -87,7 +89,7 @@ const SECONDARY_SFX_NAMES = [
 ];
 
 const SFX_BASE_URL = './assets/sfx/';
-const SFX_CACHE_TAG = 'v0.7.1';
+const SFX_CACHE_TAG = 'v0.7.2';
 
 const WEAPON_SFX = {
   hemlok: HEMLOK_SFX_ASSETS.shot,
@@ -148,10 +150,13 @@ const HEAL_LOOP_BOUNDS = {
   battery: { loopStart: 2.1484, loopEnd: 3.2647 },
 };
 
-// devotion-loop.wav contains authentic 0–1.48s 300→900 RPM ramp + steady 900 RPM tail
-const DEVO_SPINUP_SEC = 1.48;
-const DEVO_LOOP_START = 1.6187;
-const DEVO_LOOP_END = 2.8869;
+// devotion-loop.wav (5.22s) mixes Respawn's official weapon_devotion_loop_1p_PA recipe
+// (Close +6dB, Mid +3dB, Startup turbine +2dB, Trigger 0dB, Dist -3dB):
+// shot #1 @ 0.045s, shot #2 @ 0.244s -> ramp reaches 900 RPM @ ~1.85s -> seamless loop 2.2721–4.7420s
+const DEVO_SHOT2_OFFSET = 0.233;
+const DEVO_SPINUP_SEC = 1.85;
+const DEVO_LOOP_START = 2.2721;
+const DEVO_LOOP_END = 4.7420;
 
 // sentinel-charge.wav pre-climax buildup ends at 2.332s -> 2.332 / 2.500 = 0.933 aligns with amp-ready at 2.50s
 const SENTINEL_CHARGE_RATE = 0.933;
@@ -170,8 +175,9 @@ const SFX_GAIN = {
   'sentinel-amp': 0.96,
   'sentinel-charge': 0.66,
   'amp-ready': 0.88,
-  lmg: 0.64,
-  'devotion-loop': 0.60,
+  lmg: 0.66,
+  'devotion-loop': 0.62,
+  'devotion-tail': 0.64,
   // Reloads (tactical & empty)
   'reload-hemlok': 0.74,
   'reload-hemlok-empty': 0.74,
@@ -672,30 +678,35 @@ export function createAudio() {
     return true;
   }
 
-  // ---- Devotion continuous ramp + 900 RPM local loop (devotion-loop.wav: 0–1.48s ramp, 1.6187–2.8869s steady loop) ----
+  // ---- Devotion continuous Respawn multi-layer ramp + 900 RPM local loop + WindDown tail ----
 
-  function stopDevoLoop(ownerKey, ac = ctx) {
+  function stopDevoLoop(ownerKey, withTail = true, ac = ctx) {
     const entry = devoLoops.get(ownerKey);
     if (!entry) return;
     devoLoops.delete(ownerKey);
     if (entry.timer) clearTimeout(entry.timer);
     entry.stopped = true;
-    fadeOutAndStop(entry.src, entry.env, 0.035, ac);
-  }
-
-  function stopAllDevoLoops(ac = ctx) {
-    for (const key of Array.from(devoLoops.keys())) {
-      stopDevoLoop(key, ac);
+    fadeOutAndStop(entry.src, entry.env, 0.025, ac);
+    if (withTail && ac && !muted && volume > 0 && buffers.has('devotion-tail')) {
+      const spinScale = 0.72 + 0.28 * Math.max(0, Math.min(1, entry.peakSpin ?? 0.5));
+      playSample(ac, 'devotion-tail', { gain: entry.gain * spinScale, jitter: 0.012 });
     }
   }
 
-  function refreshDevoLoopTick(ownerKey, tick, speedMult = 1) {
+  function stopAllDevoLoops(withTail = false, ac = ctx) {
+    for (const key of Array.from(devoLoops.keys())) {
+      stopDevoLoop(key, withTail, ac);
+    }
+  }
+
+  function refreshDevoLoopTick(ownerKey, tick, spin = 0, speedMult = 1) {
     const entry = devoLoops.get(ownerKey);
     if (!entry) return false;
     const timeoutMs = Math.max(160, Math.round(380 / Math.max(1, speedMult)));
     entry.lastTick = tick ?? entry.lastTick;
+    entry.peakSpin = Math.max(entry.peakSpin ?? 0, Number(spin) || 0);
     if (entry.timer) clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => stopDevoLoop(ownerKey), timeoutMs);
+    entry.timer = setTimeout(() => stopDevoLoop(ownerKey, true), timeoutMs);
     return true;
   }
 
@@ -706,7 +717,7 @@ export function createAudio() {
       return false;
     }
 
-    if (refreshDevoLoopTick(ownerKey, tick, speedMult)) {
+    if (refreshDevoLoopTick(ownerKey, tick, spin, speedMult)) {
       return true;
     }
 
@@ -719,6 +730,9 @@ export function createAudio() {
       return false; // 1st tap plays crisp single lmg.wav
     }
 
+    // Crossfade cleanly out of shot #1's lmg.wav tail so shot #2 starts with zero overlap/mud
+    stopChannel(`devo_first_${ownerKey}`, ac, 0.025);
+
     const src = ac.createBufferSource();
     src.buffer = loopBuf;
     src.loop = true;
@@ -728,7 +742,7 @@ export function createAudio() {
     }
 
     const env = ac.createGain();
-    const peakGain = (SFX_GAIN['devotion-loop'] ?? 0.60) * gScale;
+    const peakGain = (SFX_GAIN['devotion-loop'] ?? 0.62) * gScale;
     const now = ac.currentTime;
     if (typeof env.gain.setValueAtTime === 'function' && typeof env.gain.linearRampToValueAtTime === 'function') {
       env.gain.value = 0.0001;
@@ -741,11 +755,14 @@ export function createAudio() {
     src.connect(env);
     env.connect(masterGain);
 
-    // Sync playback start with tank.spin (0..1 maps to 0..1.48s spinup; >=0.95 jumps directly to 900 RPM loop).
-    // Minimum 0.20s avoids repeating the 0.05s first shot already played by lmg.wav.
+    // Sync playback start with tank.spin:
+    // Fresh hold (shot #2, spin <= 0.18) starts right at DEVO_SHOT2_OFFSET (0.233s) for exact 300→900 RPM sync;
+    // Mid-spindown re-engagement maps spin (0..1) into 0.233..1.85s; >=0.95 jumps straight into 900 RPM loop.
     const rawOffset = spin >= 0.95
       ? DEVO_LOOP_START
-      : Math.max(0.20, Math.min(DEVO_SPINUP_SEC, spin * DEVO_SPINUP_SEC));
+      : spin <= 0.18
+        ? DEVO_SHOT2_OFFSET
+        : Math.max(DEVO_SHOT2_OFFSET, Math.min(DEVO_SPINUP_SEC, spin * DEVO_SPINUP_SEC));
     const safeOffset = Math.max(0, Math.min(loopBuf.duration - 0.15, rawOffset));
     const timeoutMs = Math.max(160, Math.round(380 / Math.max(1, speedMult)));
 
@@ -754,8 +771,9 @@ export function createAudio() {
       env,
       gain: gScale,
       lastTick: tick ?? 0,
+      peakSpin: Number(spin) || 0,
       stopped: false,
-      timer: setTimeout(() => stopDevoLoop(ownerKey), timeoutMs),
+      timer: setTimeout(() => stopDevoLoop(ownerKey, true), timeoutMs),
     };
     devoLoops.set(ownerKey, entry);
     src.start(now, safeOffset);
@@ -771,8 +789,9 @@ export function createAudio() {
     stopChannel(`phase_pre_${tankIndex}`, ac, 0.03);
     stopChannel(`phase_enter_${tankIndex}`, ac, 0.04);
     stopChannel(`phase_${tankIndex}`, ac, 0.04);
+    stopChannel(`devo_first_${tankIndex}`, ac, 0.02);
     stopSmgLoop(tankIndex, true, ac);
-    stopDevoLoop(tankIndex, ac);
+    stopDevoLoop(tankIndex, true, ac);
     stopHemlokVoice(tankIndex, ac, 0.02);
   }
 
@@ -781,7 +800,7 @@ export function createAudio() {
       stopChannel(key, ac, 0.025);
     }
     stopAllSmgLoops(false, ac);
-    stopAllDevoLoops(ac);
+    stopAllDevoLoops(false, ac);
     stopAllHemlokVoices(ac);
   }
 
@@ -1011,9 +1030,9 @@ export function createAudio() {
           stopChannel(`reload_${idx}`, ac, 0.03);
         }
 
-        // Stop Devotion loop promptly if tank.spin begins decaying (trigger released!)
+        // Stop Devotion loop promptly if tank.spin begins decaying (trigger released!) and play iconic WindDown tail
         if (devoLoops.has(idx) && prev.spin > 0.02 && curSpin < prev.spin - 0.005) {
-          stopDevoLoop(idx, ac);
+          stopDevoLoop(idx, true, ac);
         }
 
         // Landing from airborne state -> subtle concrete land thud
@@ -1156,8 +1175,9 @@ export function createAudio() {
     if (!canPlay(key, minGap, ac, speedMult)) return;
 
     if (sampleName === 'lmg') {
-      const spin = Math.max(0, Math.min(1, Number(ev.spin) || 0));
-      rate = 0.90 + 0.30 * spin;
+      // Natural studio-master pitch (1.0) tracked so shot #2 cleanly crossfades into devotion-loop
+      trigger(ac, sampleName, { gain: shotGain, jitter: 0.012, rate: 1.0, trackKey: `devo_first_${ownerKey}` });
+      return;
     }
     trigger(ac, sampleName, { gain: shotGain, jitter, rate });
   }
@@ -1165,7 +1185,7 @@ export function createAudio() {
   function playReloadStart(ac, ev, isSquad, focusIdx, speedMult) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
     stopSmgLoop(tankIdx, true, ac);
-    stopDevoLoop(tankIdx, ac);
+    stopDevoLoop(tankIdx, true, ac);
     stopHemlokVoice(tankIdx, ac, 0.02);
     if (!canPlay(`reload_${tankIdx}`, 0.18, ac, speedMult)) return;
     const weapon = ev.weaponId ?? ev.weapon ?? 'hemlok';
@@ -1180,7 +1200,7 @@ export function createAudio() {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
     stopChannel(`reload_${tankIdx}`, ac, 0.02);
     stopSmgLoop(tankIdx, false, ac);
-    stopDevoLoop(tankIdx, ac);
+    stopDevoLoop(tankIdx, false, ac);
     stopHemlokVoice(tankIdx, ac, 0.02);
     const healKind = ev.healKind ?? ev.item ?? 'cell';
     const sampleName = HEAL_CHANNEL_SFX[healKind] ?? 'heal-cell';
@@ -1478,7 +1498,7 @@ export function createAudio() {
             refreshSmgLoopTick(ok, tick, speedMult);
           } else if (w === 'devotion' || w === 'lmg') {
             firedDevoOwners.add(ok);
-            refreshDevoLoopTick(ok, tick, speedMult);
+            refreshDevoLoopTick(ok, tick, Number(ev.spin) || 0, speedMult);
           }
         }
       }
@@ -1493,7 +1513,7 @@ export function createAudio() {
         if (firedDevoOwners.has(ownerKey)) continue;
         const tank = typeof ownerKey === 'number' ? state?.tanks?.[ownerKey] : null;
         if ((tank && (!tank.alive || tank.reloadTicks > 0)) || tick - entry.lastTick >= 8) {
-          stopDevoLoop(ownerKey, ac);
+          stopDevoLoop(ownerKey, true, ac);
         }
       }
     }
