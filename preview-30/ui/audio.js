@@ -1,36 +1,42 @@
-// Apex Tanks S3 v0.6 Studio-Master Audio Engine
-// Powered by 52 official client-extracted dry Apex Legends studio masters in ./assets/sfx/
+// Apex Tanks S3 v0.7 Studio-Master Audio Engine (30 Hz)
+// Powered by official client-extracted dry Apex Legends studio masters in ./assets/sfx/
 // Features:
-//  - Eager page-load fetch preload (core weapons/combat/movement first, batched secondary) +
+//  - Deduplicated eager page-load fetch preload (browser-cacheable w/ version tag) +
 //    instant decode on AudioContext unlock (no jarring synth beeps while real WAVs load)
-//  - R-99: r99-first at t=0 + smg-loop scheduled at t+55ms (1-shot period) -> smg-tail on stop
-//  - Devotion: crisp lmg single tap -> devotion-spinup -> devotion-loop (6-tick / 340ms hold tolerance)
-//  - Flatline / Peacekeeper (w/ choke-charge hum) / Sentinel (normal & amped + climax-aligned charge)
-//  - Per-weapon reloads (flatline, r99, peacekeeper, sentinel, devotion)
-//  - Seamless heal channels (cell/battery looped until healDone/cancel, medkit 7.92s) + completion tails
-//  - Movement foley: slide -> slide-loop (+0.22s delay) -> slide-end, jump, land (tasteful mix)
-//  - All 6 Legends multi-phase tacticals, smooth volume control, DynamicsCompressorNode, 3v3 budget.
+//  - Hemlok: pre-wired 3-round burst engine (per-round trigger + 28ms voice ducking +
+//    burst-followup global-limiter exemption + ±1.5% pitch jitter + ev.empty dual reload)
+//  - R-99: clean 1-tap r99-first (zero ghost shots) -> smg-loop on 2nd consecutive shot -> smg-tail
+//  - Devotion: crisp lmg single tap -> devotion-loop (0–1.48s 300→900 RPM + seamless 1.6187–2.8869s 900 RPM loop)
+//  - Peacekeeper (choke-charge hum + choked shot lift) / Sentinel (normal & amped + 0.933× aligned charge)
+//  - Smooth local-loop heal channels (cell/battery steady mid-loops, medkit 7.92s) + completion tails
+//  - Movement foley: slide -> slide-loop (+0.22s delay, Ash dash excluded) -> slide-end, jump, land
+//  - All 6 Legends multi-phase tacticals (phase overlap guarded, ampwallBreak event, focus-aware 3v3 mix)
+
+// Hemlok dry masters: place hemlok.wav, reload-hemlok.wav (and optional reload-hemlok-empty.wav)
+// in s3/assets/sfx/ and set the matching names below to activate with zero extra code changes.
+// Keeping null avoids 404 console errors until the dry WAV masters are added.
+const HEMLOK_SFX_ASSETS = {
+  shot: null, // 'hemlok'
+  reload: null, // 'reload-hemlok'
+  emptyReload: null, // 'reload-hemlok-empty'
+};
 
 const PRIORITY_SFX_NAMES = [
-  // Tier 1: Core weapons, combat feedback & movement (fetched immediately on page load)
-  'ar',
+  // Tier 1: Core active v0.7 weapons, combat feedback & movement (fetched immediately on page load)
+  ...(HEMLOK_SFX_ASSETS.shot ? [HEMLOK_SFX_ASSETS.shot] : []),
   'r99-first',
-  'smg',
   'smg-loop',
   'smg-tail',
   'shotgun',
-  'shotgun-choked',
   'choke-charge',
   'sniper',
   'sentinel-amp',
   'lmg',
-  'devotion-spinup',
   'devotion-loop',
   'hit-flesh',
   'hit-shield',
   'shield-crack',
   'kill',
-  'headshot',
   'slide',
   'slide-loop',
   'slide-end',
@@ -40,8 +46,7 @@ const PRIORITY_SFX_NAMES = [
 
 const SECONDARY_SFX_NAMES = [
   // Tier 2: Reloads, heals, Sentinel charge & 6 Legends tacticals (batched right after Tier 1)
-  'reload-flatline',
-  'reload',
+  ...Array.from(new Set([HEMLOK_SFX_ASSETS.reload, HEMLOK_SFX_ASSETS.emptyReload].filter(Boolean))),
   'reload-r99',
   'reload-peacekeeper',
   'reload-sentinel',
@@ -51,11 +56,8 @@ const SECONDARY_SFX_NAMES = [
   'heal-cell',
   'heal-battery',
   'heal-cell-done',
-  'heal-battery-done',
-  'heal-done',
   'heal-medkit',
   'heal-medkit-done',
-  'ar-loop',
   'phase-pre',
   'phase',
   'phase-loop',
@@ -76,29 +78,35 @@ const SECONDARY_SFX_NAMES = [
   'ampwall-break',
 ];
 
-const SFX_NAMES = [...PRIORITY_SFX_NAMES, ...SECONDARY_SFX_NAMES];
-
 const SFX_BASE_URL = './assets/sfx/';
+const SFX_CACHE_TAG = 'v0.7';
 
 const WEAPON_SFX = {
-  hemlok: null,
-  flatline: 'ar',
-  r99: 'smg',
+  hemlok: HEMLOK_SFX_ASSETS.shot,
+  r99: 'r99-first',
   peacekeeper: 'shotgun',
   sentinel: 'sniper',
   devotion: 'lmg',
   // Legacy aliases
-  ar: 'ar',
-  smg: 'smg',
+  smg: 'r99-first',
   shotgun: 'shotgun',
   sniper: 'sniper',
-  pistol: 'ar',
   lmg: 'lmg',
+  flatline: null,
+  ar: null,
+  pistol: null,
 };
 
 const WEAPON_RELOAD_SFX = {
-  hemlok: null,
-  flatline: 'reload-flatline',
+  hemlok: HEMLOK_SFX_ASSETS.reload,
+  r99: 'reload-r99',
+  peacekeeper: 'reload-peacekeeper',
+  sentinel: 'reload-sentinel',
+  devotion: 'reload-devotion',
+};
+
+const WEAPON_EMPTY_RELOAD_SFX = {
+  hemlok: HEMLOK_SFX_ASSETS.emptyReload || HEMLOK_SFX_ASSETS.reload,
   r99: 'reload-r99',
   peacekeeper: 'reload-peacekeeper',
   sentinel: 'reload-sentinel',
@@ -122,31 +130,43 @@ const HEAL_CHANNEL_SFX = {
 
 const HEAL_DONE_SFX = {
   cell: 'heal-cell-done',
-  battery: 'heal-battery-done',
+  battery: 'heal-cell-done',
   medkit: 'heal-medkit-done',
 };
 
+// Zero-crossing aligned mid-section loop points (verified against 44.1 kHz studio masters)
+const HEAL_LOOP_BOUNDS = {
+  cell: { loopStart: 0.871, loopEnd: 1.3814 },
+  battery: { loopStart: 2.1484, loopEnd: 3.2647 },
+};
+
+// devotion-loop.wav contains authentic 0–1.48s 300→900 RPM ramp + steady 900 RPM tail
+const DEVO_SPINUP_SEC = 1.48;
+const DEVO_LOOP_START = 1.6187;
+const DEVO_LOOP_END = 2.8869;
+
+// sentinel-charge.wav pre-climax buildup ends at 2.332s -> 2.332 / 2.500 = 0.933 aligns with amp-ready at 2.50s
+const SENTINEL_CHARGE_RATE = 0.933;
+
+const HEMLOK_BURST_GAIN_CURVE = [1.0, 0.92, 0.96];
+
 const SFX_GAIN = {
   // Weapons
+  hemlok: 0.66,
   'r99-first': 0.56,
-  smg: 0.54,
   'smg-loop': 0.54,
   'smg-tail': 0.54,
-  ar: 0.64,
-  'ar-loop': 0.58,
   shotgun: 0.84,
-  'shotgun-choked': 0.86,
   'choke-charge': 0.42,
   sniper: 0.90,
   'sentinel-amp': 0.96,
   'sentinel-charge': 0.66,
   'amp-ready': 0.88,
   lmg: 0.64,
-  'devotion-spinup': 0.64,
   'devotion-loop': 0.60,
   // Reloads
-  reload: 0.72,
-  'reload-flatline': 0.72,
+  'reload-hemlok': 0.74,
+  'reload-hemlok-empty': 0.74,
   'reload-r99': 0.72,
   'reload-peacekeeper': 0.76,
   'reload-sentinel': 0.76,
@@ -162,13 +182,10 @@ const SFX_GAIN = {
   'hit-shield': 0.66,
   'shield-crack': 0.98,
   kill: 0.95,
-  headshot: 0.85,
   // Heals
   'heal-cell': 0.64,
   'heal-battery': 0.66,
   'heal-cell-done': 0.84,
-  'heal-battery-done': 0.84,
-  'heal-done': 0.82,
   'heal-medkit': 0.68,
   'heal-medkit-done': 0.84,
   // Tacticals
@@ -218,17 +235,18 @@ export function createAudio() {
   const oneShots = new Set();
   // Continuous R-99 auto-fire loops keyed by ownerKey -> { src, env, gain, lastTick, startAt, timer }
   const smgLoops = new Map();
-  // Continuous Devotion spinup/loop keyed by ownerKey -> { src, env, gain, lastTick, phase, stopped, timer }
+  const smgLastShotTick = new Map();
+  // Continuous Devotion ramp + 900 RPM loop keyed by ownerKey -> { src, env, gain, lastTick, stopped, timer }
   const devoLoops = new Map();
-  // Recent Devotion single-shot tick per ownerKey (to detect continuous hold on 2nd shot)
   const devoLastShotTick = new Map();
+  // Per-owner active Hemlok burst voice for 28ms tail ducking -> { src, env, tick, burstIndex }
+  const hemlokVoices = new Map();
 
   // Per-tank previous-tick state snapshots for transition sounds
   const prevTankState = new Map();
   // Tracked world entities for lifecycle transitions
   const prevDomeIds = new Set();
   const prevSmokeGadgetIds = new Set();
-  const prevAmpwallState = new Map();
 
   function getAudioContextCtor() {
     if (typeof window === 'undefined') return null;
@@ -266,8 +284,8 @@ export function createAudio() {
   }
 
   function fetchOne(name) {
-    const url = `${SFX_BASE_URL}${name}.wav`;
-    return fetch(url, { cache: 'no-store' })
+    const url = `${SFX_BASE_URL}${name}.wav?v=${SFX_CACHE_TAG}`;
+    return fetch(url)
       .then((res) => (res.ok ? res.arrayBuffer() : null))
       .then((arr) => {
         if (!arr) {
@@ -361,10 +379,11 @@ export function createAudio() {
     return ac.state === 'running' ? ac : null;
   }
 
-  function canPlay(key, minGapSec, ac) {
+  function canPlay(key, minGapSec, ac, speedMult = 1) {
     const now = ac.currentTime;
     const prev = lastPlayed.get(key) ?? -10;
-    if (now - prev < minGapSec) return false;
+    const effGap = speedMult > 1 ? minGapSec / speedMult : minGapSec;
+    if (now - prev < effGap) return false;
     lastPlayed.set(key, now);
     return true;
   }
@@ -377,18 +396,37 @@ export function createAudio() {
   function playSample(
     ac,
     name,
-    { gain = 1.0, jitter = 0, rate = 1.0, loop = false, fadeInSec = 0, delaySec = 0, offsetSec = 0, trackKey = null } = {}
+    {
+      gain = 1.0,
+      jitter = 0,
+      rate = 1.0,
+      loop = false,
+      loopStart = null,
+      loopEnd = null,
+      fadeInSec = 0,
+      delaySec = 0,
+      offsetSec = 0,
+      trackKey = null,
+    } = {}
   ) {
     const buf = buffers.get(name);
     if (!buf) {
-      // Kick decode if raw bytes already landed
       decodeIfReady(name);
-      return false;
+      return null;
     }
 
     const src = ac.createBufferSource();
     src.buffer = buf;
-    src.loop = !!loop;
+    if (loop) {
+      src.loop = true;
+      if (Number.isFinite(loopStart) && loopStart >= 0 && loopStart < buf.duration) {
+        src.loopStart = loopStart;
+      }
+      if (Number.isFinite(loopEnd) && loopEnd > (src.loopStart || 0) && loopEnd <= buf.duration) {
+        src.loopEnd = loopEnd;
+      }
+    }
+
     const pitchJitter = jitter > 0 ? 1 + (Math.random() * 2 - 1) * jitter : 1;
     src.playbackRate.value = Math.max(0.5, Math.min(2.0, rate * pitchJitter));
 
@@ -413,12 +451,12 @@ export function createAudio() {
     src.connect(env);
     env.connect(masterGain);
 
+    const voice = { src, env, startAt: t0 };
     if (trackKey) {
       stopChannel(trackKey, ac);
-      const entry = { src, env, startAt: t0 };
-      activeChannels.set(trackKey, entry);
+      activeChannels.set(trackKey, voice);
       src.onended = () => {
-        if (activeChannels.get(trackKey) === entry) {
+        if (activeChannels.get(trackKey) === voice) {
           activeChannels.delete(trackKey);
         }
       };
@@ -435,7 +473,7 @@ export function createAudio() {
     } else {
       src.start(t0);
     }
-    return true;
+    return voice;
   }
 
   function fadeOutAndStop(src, env, fadeSec = 0.04, ac = ctx, startAt = 0) {
@@ -443,7 +481,6 @@ export function createAudio() {
       const now = ac ? ac.currentTime : 0;
       const param = env?.gain;
       if (startAt && startAt > now) {
-        // Voice has not started yet (e.g. jump-cancelled slide before +0.22s): cancel silently
         if (param) {
           if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(now);
           if (typeof param.setValueAtTime === 'function') param.setValueAtTime(0.0001, now);
@@ -480,28 +517,69 @@ export function createAudio() {
     fadeOutAndStop(entry.src, entry.env, fadeSec, ac, entry.startAt);
   }
 
-  // ---- R-99 continuous full-auto loop (r99-first @ t=0, smg-loop @ t+55ms -> smg-tail on release) ----
+  // ---- Hemlok 3-round burst voice ducking (exempts burst shots 2/3 from shot_global, 28ms tail duck) ----
+
+  function stopHemlokVoice(ownerKey, ac = ctx, fadeSec = 0.028) {
+    const entry = hemlokVoices.get(ownerKey);
+    if (!entry) return;
+    hemlokVoices.delete(ownerKey);
+    fadeOutAndStop(entry.src, entry.env, fadeSec, ac, entry.startAt);
+  }
+
+  function stopAllHemlokVoices(ac = ctx) {
+    for (const key of Array.from(hemlokVoices.keys())) {
+      stopHemlokVoice(key, ac, 0.02);
+    }
+  }
+
+  function playHemlokShot(ac, ownerKey, gScale, isSquad, isFocus, tick, speedMult) {
+    const sampleName = WEAPON_SFX.hemlok;
+    if (!sampleName) return;
+
+    const prev = hemlokVoices.get(ownerKey);
+    if (prev && prev.tick === tick) return;
+
+    // 30 Hz burstIntervalTicks = 2 -> follow-up rounds arrive 2 ticks later (allow <= 3 for jitter tolerance)
+    const isBurstFollowup = !!(prev && tick - prev.tick >= 1 && tick - prev.tick <= 3);
+    const burstIndex = isBurstFollowup ? Math.min(2, prev.burstIndex + 1) : 0;
+
+    // Only rate-limit non-focus opening rounds against global 3v3 firefights; keep 3-round cadence & focus player intact
+    if (burstIndex === 0 && !isFocus && !canPlay('shot_global', 0.028, ac, speedMult)) {
+      return;
+    }
+
+    // Smoothly duck the previous burst round's tail over 28ms to avoid 3x reverb stacking/clipping,
+    // leaving round #3's tail to ring out naturally.
+    if (prev) {
+      stopHemlokVoice(ownerKey, ac, 0.028);
+    }
+
+    const burstGain = gScale * (HEMLOK_BURST_GAIN_CURVE[burstIndex] ?? 0.96);
+    const voice = playSample(ac, sampleName, {
+      gain: burstGain,
+      jitter: 0.015,
+    });
+    if (!voice) return;
+
+    const entry = { ...voice, tick, burstIndex };
+    hemlokVoices.set(ownerKey, entry);
+    const prevOnEnded = voice.src.onended;
+    voice.src.onended = () => {
+      if (typeof prevOnEnded === 'function') prevOnEnded();
+      if (hemlokVoices.get(ownerKey) === entry) {
+        hemlokVoices.delete(ownerKey);
+      }
+    };
+  }
+
+  // ---- R-99 continuous full-auto loop (1-tap = r99-first only; 2nd consecutive shot starts smg-loop -> smg-tail) ----
 
   function stopSmgLoop(ownerKey, withTail = true, ac = ctx) {
     const entry = smgLoops.get(ownerKey);
     if (!entry) return;
     smgLoops.delete(ownerKey);
     if (entry.timer) clearTimeout(entry.timer);
-    const now = ac ? ac.currentTime : 0;
-    const loopAlreadyStarted = now >= entry.startAt;
-    if (!loopAlreadyStarted) {
-      // Short 1-tap released before loop kicked in: silently cancel scheduled loop
-      try {
-        if (entry.env?.gain) {
-          if (typeof entry.env.gain.cancelScheduledValues === 'function') entry.env.gain.cancelScheduledValues(now);
-          if (typeof entry.env.gain.setValueAtTime === 'function') entry.env.gain.setValueAtTime(0.0001, now);
-          else entry.env.gain.value = 0;
-        }
-        entry.src.stop(entry.startAt + 0.002);
-      } catch {}
-    } else {
-      fadeOutAndStop(entry.src, entry.env, 0.018, ac, entry.startAt);
-    }
+    fadeOutAndStop(entry.src, entry.env, 0.018, ac, entry.startAt);
     if (withTail && ac && !muted && volume > 0 && buffers.has('smg-tail')) {
       playSample(ac, 'smg-tail', { gain: entry.gain, jitter: 0.015 });
     }
@@ -513,29 +591,38 @@ export function createAudio() {
     }
   }
 
-  function touchSmgLoop(ac, ownerKey, gScale, tick) {
+  function refreshSmgLoopTick(ownerKey, tick, speedMult = 1) {
+    const entry = smgLoops.get(ownerKey);
+    if (!entry) return false;
+    const timeoutMs = Math.max(120, Math.round(220 / Math.max(1, speedMult)));
+    entry.lastTick = tick ?? entry.lastTick;
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => stopSmgLoop(ownerKey, true), timeoutMs);
+    return true;
+  }
+
+  function touchSmgLoop(ac, ownerKey, gScale, tick, speedMult = 1) {
     const loopBuf = buffers.get('smg-loop');
     if (!loopBuf) {
       decodeIfReady('smg-loop');
       return false;
     }
 
-    const existing = smgLoops.get(ownerKey);
-    if (existing) {
-      existing.lastTick = tick ?? existing.lastTick;
-      if (existing.timer) clearTimeout(existing.timer);
-      existing.timer = setTimeout(() => stopSmgLoop(ownerKey, true), 180);
+    if (refreshSmgLoopTick(ownerKey, tick, speedMult)) {
       return true;
     }
 
-    const now = ac.currentTime;
-    const hasFirst = buffers.has('r99-first');
-    if (hasFirst) {
-      playSample(ac, 'r99-first', { gain: gScale * 0.92, jitter: 0.015 });
+    const prevTick = smgLastShotTick.get(ownerKey) ?? -100;
+    smgLastShotTick.set(ownerKey, tick ?? 0);
+
+    // At 1080 RPM / 30 Hz, shots arrive 1–2 ticks apart.
+    // Single 1-tap plays ONLY r99-first.wav (zero ghost shots); 2nd shot <= 2 ticks later seamlessly engages smg-loop.
+    if (tick == null || tick - prevTick > 2) {
+      return false;
     }
 
-    // Start smg-loop cleanly 55ms (1 exact 1080 RPM shot period) after r99-first -> zero double-attack!
-    const loopStartAt = now + (hasFirst ? 0.055 : 0);
+    const now = ac.currentTime;
+    const timeoutMs = Math.max(120, Math.round(220 / Math.max(1, speedMult)));
     const src = ac.createBufferSource();
     src.buffer = loopBuf;
     src.loop = true;
@@ -545,29 +632,28 @@ export function createAudio() {
     const peakGain = (SFX_GAIN['smg-loop'] ?? 0.54) * gScale;
     if (typeof env.gain.setValueAtTime === 'function' && typeof env.gain.linearRampToValueAtTime === 'function') {
       env.gain.value = 0.0001;
-      if (loopStartAt > now) env.gain.setValueAtTime(0.0001, now);
-      env.gain.setValueAtTime(0.0001, loopStartAt);
-      env.gain.linearRampToValueAtTime(peakGain, loopStartAt + 0.012);
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peakGain, now + 0.010);
     } else {
       env.gain.value = peakGain;
     }
 
     src.connect(env);
     env.connect(masterGain);
-    src.start(loopStartAt);
+    src.start(now);
 
     smgLoops.set(ownerKey, {
       src,
       env,
       gain: gScale,
       lastTick: tick ?? 0,
-      startAt: loopStartAt,
-      timer: setTimeout(() => stopSmgLoop(ownerKey, true), 180),
+      startAt: now,
+      timer: setTimeout(() => stopSmgLoop(ownerKey, true), timeoutMs),
     });
     return true;
   }
 
-  // ---- Devotion continuous spinup -> full-auto loop (300 RPM safe: 6-tick / 340ms hold window!) ----
+  // ---- Devotion continuous ramp + 900 RPM local loop (devotion-loop.wav: 0–1.48s ramp, 1.6187–2.8869s steady loop) ----
 
   function stopDevoLoop(ownerKey, ac = ctx) {
     const entry = devoLoops.get(ownerKey);
@@ -584,68 +670,51 @@ export function createAudio() {
     }
   }
 
-  function startDevoLoopPhase(ac, ownerKey, entry) {
-    const loopBuf = buffers.get('devotion-loop');
-    if (!loopBuf || entry.stopped || devoLoops.get(ownerKey) !== entry || muted || volume <= 0) return;
-
-    const src = ac.createBufferSource();
-    src.buffer = loopBuf;
-    src.loop = true;
-
-    const env = ac.createGain();
-    const peakGain = (SFX_GAIN['devotion-loop'] ?? 0.60) * entry.gain;
-    const now = ac.currentTime;
-    if (typeof env.gain.setValueAtTime === 'function' && typeof env.gain.linearRampToValueAtTime === 'function') {
-      env.gain.setValueAtTime(0.0001, now);
-      env.gain.linearRampToValueAtTime(peakGain, now + 0.025);
-    } else {
-      env.gain.value = peakGain;
-    }
-
-    src.connect(env);
-    env.connect(masterGain);
-    src.start(now);
-
-    entry.src = src;
-    entry.env = env;
-    entry.phase = 'loop';
+  function refreshDevoLoopTick(ownerKey, tick, speedMult = 1) {
+    const entry = devoLoops.get(ownerKey);
+    if (!entry) return false;
+    const timeoutMs = Math.max(160, Math.round(380 / Math.max(1, speedMult)));
+    entry.lastTick = tick ?? entry.lastTick;
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => stopDevoLoop(ownerKey), timeoutMs);
+    return true;
   }
 
-  function touchDevoFire(ac, ownerKey, gScale, tick, spin) {
-    const spinupBuf = buffers.get('devotion-spinup');
-    if (!spinupBuf) {
-      decodeIfReady('devotion-spinup');
+  function touchDevoFire(ac, ownerKey, gScale, tick, spin, speedMult = 1) {
+    const loopBuf = buffers.get('devotion-loop');
+    if (!loopBuf) {
+      decodeIfReady('devotion-loop');
       return false;
     }
 
-    const existing = devoLoops.get(ownerKey);
-    if (existing) {
-      existing.lastTick = tick ?? existing.lastTick;
-      if (existing.timer) clearTimeout(existing.timer);
-      existing.timer = setTimeout(() => stopDevoLoop(ownerKey), 340);
+    if (refreshDevoLoopTick(ownerKey, tick, speedMult)) {
       return true;
     }
 
     const prevTick = devoLastShotTick.get(ownerKey) ?? -100;
     devoLastShotTick.set(ownerKey, tick ?? 0);
 
-    // At 300 RPM, shot 2 arrives 4 ticks (200ms) after shot 1 -> <= 6 ticks reliably detects sustained hold!
-    const isSustainedHold = (tick != null && tick - prevTick <= 6) || spin > 0.08;
+    // At 300 RPM / 30 Hz, shot 2 arrives 6 ticks (200ms) after shot 1 -> <= 7 ticks reliably detects sustained hold!
+    const isSustainedHold = (tick != null && tick - prevTick <= 7) || spin > 0.08;
     if (!isSustainedHold) {
       return false; // 1st tap plays crisp single lmg.wav
     }
 
-    const useLoopDirectly = spin >= 0.85 && buffers.has('devotion-loop');
     const src = ac.createBufferSource();
-    src.buffer = useLoopDirectly ? buffers.get('devotion-loop') : spinupBuf;
-    src.loop = useLoopDirectly;
+    src.buffer = loopBuf;
+    src.loop = true;
+    if (loopBuf.duration >= DEVO_LOOP_END) {
+      src.loopStart = DEVO_LOOP_START;
+      src.loopEnd = DEVO_LOOP_END;
+    }
 
     const env = ac.createGain();
-    const peakGain = (SFX_GAIN[useLoopDirectly ? 'devotion-loop' : 'devotion-spinup'] ?? 0.64) * gScale;
+    const peakGain = (SFX_GAIN['devotion-loop'] ?? 0.60) * gScale;
     const now = ac.currentTime;
     if (typeof env.gain.setValueAtTime === 'function' && typeof env.gain.linearRampToValueAtTime === 'function') {
+      env.gain.value = 0.0001;
       env.gain.setValueAtTime(0.0001, now);
-      env.gain.linearRampToValueAtTime(peakGain, now + 0.025);
+      env.gain.linearRampToValueAtTime(peakGain, now + 0.015);
     } else {
       env.gain.value = peakGain;
     }
@@ -653,27 +722,24 @@ export function createAudio() {
     src.connect(env);
     env.connect(masterGain);
 
+    // Sync playback start with tank.spin (0..1 maps to 0..1.48s spinup; >=0.95 jumps directly to 900 RPM loop).
+    // Minimum 0.20s avoids repeating the 0.05s first shot already played by lmg.wav.
+    const rawOffset = spin >= 0.95
+      ? DEVO_LOOP_START
+      : Math.max(0.20, Math.min(DEVO_SPINUP_SEC, spin * DEVO_SPINUP_SEC));
+    const safeOffset = Math.max(0, Math.min(loopBuf.duration - 0.15, rawOffset));
+    const timeoutMs = Math.max(160, Math.round(380 / Math.max(1, speedMult)));
+
     const entry = {
       src,
       env,
       gain: gScale,
       lastTick: tick ?? 0,
-      phase: useLoopDirectly ? 'loop' : 'spinup',
       stopped: false,
-      timer: setTimeout(() => stopDevoLoop(ownerKey), 340),
+      timer: setTimeout(() => stopDevoLoop(ownerKey), timeoutMs),
     };
     devoLoops.set(ownerKey, entry);
-
-    if (!useLoopDirectly) {
-      src.onended = () => {
-        if (!entry.stopped && devoLoops.get(ownerKey) === entry) {
-          startDevoLoopPhase(ac, ownerKey, entry);
-        }
-      };
-    }
-
-    const offsetSec = !useLoopDirectly && spin > 0.15 ? Math.min(spinupBuf.duration * 0.65, spin * 1.6) : 0;
-    src.start(now, offsetSec);
+    src.start(now, safeOffset);
     return true;
   }
 
@@ -683,9 +749,12 @@ export function createAudio() {
     stopChannel(`amp_${tankIndex}`, ac);
     stopChannel(`reload_${tankIndex}`, ac);
     stopChannel(`slide_${tankIndex}`, ac, 0.03);
+    stopChannel(`phase_pre_${tankIndex}`, ac, 0.03);
+    stopChannel(`phase_enter_${tankIndex}`, ac, 0.04);
     stopChannel(`phase_${tankIndex}`, ac, 0.04);
     stopSmgLoop(tankIndex, true, ac);
     stopDevoLoop(tankIndex, ac);
+    stopHemlokVoice(tankIndex, ac, 0.02);
   }
 
   function stopAllChannels(ac = ctx) {
@@ -694,12 +763,32 @@ export function createAudio() {
     }
     stopAllSmgLoops(false, ac);
     stopAllDevoLoops(ac);
+    stopAllHemlokVoices(ac);
+  }
+
+  function resetTrackers() {
+    lastTick = -1;
+    lastFocusChoke = 0;
+    lastPlayed.clear();
+    prevTankState.clear();
+    prevDomeIds.clear();
+    prevSmokeGadgetIds.clear();
+    smgLastShotTick.clear();
+    devoLastShotTick.clear();
+    hemlokVoices.clear();
   }
 
   function stopAllSounds() {
     stopAllChannels();
-    for (const src of oneShots) src.stop();
+    for (const src of oneShots) {
+      try {
+        src.stop();
+      } catch {
+        // Ignore already-stopped source errors
+      }
+    }
     oneShots.clear();
+    resetTrackers();
   }
 
   // ---- Minimal fallback (ONLY used if fetch is unavailable or a WAV genuinely failed to load) ----
@@ -776,21 +865,18 @@ export function createAudio() {
   }
 
   function playFallback(ac, name, gScale = 1.0, rate = 1.0, trackKey = null) {
-    if (name === 'smg' || name === 'r99-first') {
+    if (name === 'r99-first') {
       fallbackNoise(ac, { dur: 0.04, filterType: 'highpass', freq: 1900, gain: 0.15 * gScale });
       fallbackTone(ac, { type: 'triangle', freq: 340, freqEnd: 130, dur: 0.036, gain: 0.14 * gScale });
     } else if (name === 'lmg') {
       fallbackTone(ac, { type: 'sawtooth', freq: 240 * rate, freqEnd: 90 * rate, dur: 0.065, gain: 0.18 * gScale });
       fallbackNoise(ac, { dur: 0.055, filterType: 'bandpass', freq: 1650 * rate, freqEnd: 720 * rate, gain: 0.17 * gScale });
-    } else if (name === 'shotgun' || name === 'shotgun-choked') {
+    } else if (name === 'shotgun') {
       fallbackTone(ac, { type: 'sine', freq: 135, freqEnd: 36, dur: 0.18, gain: 0.34 * gScale });
       fallbackNoise(ac, { dur: 0.15, filterType: 'lowpass', freq: 1900, freqEnd: 320, gain: 0.28 * gScale });
     } else if (name === 'sentinel-amp' || name === 'sniper') {
       fallbackTone(ac, { type: 'sawtooth', freq: 240, freqEnd: 42, dur: 0.22, gain: 0.28 * gScale });
       fallbackNoise(ac, { dur: 0.16, filterType: 'highpass', freq: 2200, gain: 0.26 * gScale });
-    } else if (name === 'ar') {
-      fallbackTone(ac, { type: 'triangle', freq: 215, freqEnd: 78, dur: 0.068, gain: 0.20 * gScale });
-      fallbackNoise(ac, { dur: 0.058, filterType: 'bandpass', freq: 1500, freqEnd: 600, gain: 0.18 * gScale });
     } else if (name === 'shield-crack') {
       [2200, 3200, 4400].forEach((f, idx) => {
         fallbackTone(ac, { type: 'triangle', freq: f, freqEnd: f * 0.88, dur: 0.16, gain: 0.15, delay: idx * 0.015 });
@@ -810,6 +896,7 @@ export function createAudio() {
   }
 
   function trigger(ac, name, opts = {}) {
+    if (!name) return;
     if (playSample(ac, name, opts)) return;
     if (opts.fallbackName && playSample(ac, opts.fallbackName, opts)) return;
     // Never blast cheesy synth beeps while real client WAVs are still fetching/decoding!
@@ -818,24 +905,35 @@ export function createAudio() {
     playFallback(ac, name, opts.gain ?? 1.0, opts.rate ?? 1.0, opts.trackKey ?? null);
   }
 
-  // ---- State-transition trackers ----
+  // ---- Focus & State-transition trackers ----
 
-  function updateChokeHum(ac, state) {
+  function resolveFocusIndex(state, opts, isSquad) {
+    if (opts && opts.humanIndex !== undefined) return opts.humanIndex;
+    if (state && state.humanIndex !== undefined) return state.humanIndex;
+    return isSquad ? null : 0;
+  }
+
+  function isFocusTank(tankIdx, focusIdx, isSquad) {
+    if (!isSquad) return true;
+    return focusIdx != null && tankIdx === focusIdx;
+  }
+
+  function updateChokeHum(ac, state, focusIdx) {
     const tanks = state?.tanks;
-    if (!tanks || tanks.length === 0) {
+    if (!tanks || tanks.length === 0 || focusIdx == null) {
       stopChannel('choke_focus', ac);
       lastFocusChoke = 0;
       return;
     }
-    const focusIdx = state?.humanIndex != null ? state.humanIndex : (tanks.length <= 2 ? 0 : null);
-    const focusTank = focusIdx != null ? tanks[focusIdx] : null;
+    const focusTank = tanks[focusIdx];
     if (!focusTank || !focusTank.alive) {
       stopChannel('choke_focus', ac);
       lastFocusChoke = 0;
       return;
     }
 
-    const wep = focusTank.weaponId ?? focusTank.weapons?.[focusTank.activeSlot];
+    const activeSlot = focusTank.weapons?.[focusTank.activeSlot ?? 0];
+    const wep = focusTank.weaponId ?? (typeof activeSlot === 'string' ? activeSlot : activeSlot?.id);
     const choke = Number(focusTank.choke) || 0;
     const isCharging = wep === 'peacekeeper' && choke > 0.05 && choke < 0.99 && choke >= lastFocusChoke - 0.001;
 
@@ -849,88 +947,104 @@ export function createAudio() {
     lastFocusChoke = choke;
   }
 
-  function updateTankTransitions(ac, state, isSquad) {
+  function updateTankTransitions(ac, state, isSquad, focusIdx, speedMult) {
     const tanks = state?.tanks;
     if (!tanks || tanks.length === 0) return;
-
-    const focusIdx = state?.humanIndex != null ? state.humanIndex : (tanks.length <= 2 ? 0 : 0);
 
     for (let i = 0; i < tanks.length; i++) {
       const t = tanks[i];
       const idx = t.index ?? i;
       const prev = prevTankState.get(idx);
       const curState = t.state ?? 'idle';
+      const curDashTicks = Number(t.dashTicks) || 0;
+      const curSliding = t.sliding !== undefined
+        ? (!!t.sliding && curDashTicks <= 0)
+        : (curState === 'slide' && curDashTicks <= 0);
       const curPhased = !!t.phased;
       const curTacPhase = t.tactical?.phase ?? 'ready';
       const curGunShield = !!t.gunShieldActive;
       const curSpin = Number(t.spin) || 0;
-      const isFocus = !isSquad || idx === focusIdx;
+      const curReloadTicks = Number(t.reloadTicks) || 0;
+      const isFocus = isFocusTank(idx, focusIdx, isSquad);
       const foleyScale = isFocus ? 1.0 : 0.35;
 
       if (prev && t.alive) {
-        // Slide loop gently fades in AFTER 0.22s (zero double-layering with slide.wav at t=0!)
-        if (prev.state !== 'slide' && curState === 'slide') {
+        // Slide loop gently fades in AFTER 0.22s (zero double-layering with slide.wav at t=0; Ash dash excluded!)
+        if (!prev.sliding && curSliding) {
           if (buffers.has('slide-loop') && isFocus) {
             playSample(ac, 'slide-loop', {
               gain: foleyScale,
               loop: true,
-              delaySec: 0.22,
+              delaySec: 0.22 / Math.max(1, speedMult),
               fadeInSec: 0.08,
               trackKey: `slide_${idx}`,
             });
           }
-        } else if (prev.state === 'slide' && curState !== 'slide') {
+        } else if (prev.sliding && !curSliding) {
           stopChannel(`slide_${idx}`, ac, 0.03);
-          if (curState !== 'air' && isFocus && canPlay(`slide_end_${idx}`, 0.25, ac)) {
+          if (curState !== 'air' && curDashTicks <= 0 && isFocus && canPlay(`slide_end_${idx}`, 0.25, ac, speedMult)) {
             trigger(ac, 'slide-end', { gain: foleyScale, jitter: 0.02 });
           }
         }
 
-        // Stop Devotion spinup/loop promptly if tank.spin begins decaying (trigger released!)
+        // Stop reload channel immediately if reload was interrupted (heal, sentinel amp, weapon swap, etc.)
+        if (prev.reloadTicks > 0 && curReloadTicks === 0) {
+          stopChannel(`reload_${idx}`, ac, 0.03);
+        }
+
+        // Stop Devotion loop promptly if tank.spin begins decaying (trigger released!)
         if (devoLoops.has(idx) && prev.spin > 0.02 && curSpin < prev.spin - 0.005) {
           stopDevoLoop(idx, ac);
         }
 
         // Landing from airborne state -> subtle concrete land thud
-        if (prev.state === 'air' && curState !== 'air' && canPlay(`land_${idx}`, 0.20, ac)) {
+        if (prev.state === 'air' && curState !== 'air' && canPlay(`land_${idx}`, 0.20, ac, speedMult)) {
           trigger(ac, 'land', { gain: foleyScale, jitter: 0.02 });
         }
 
-        // Wraith multi-phase void shift
+        // Wraith multi-phase void shift (tracked keys prevent 3-stage audio pileup)
         if (t.heroId === 'wraith') {
           if (prev.tacPhase !== 'windup' && curTacPhase === 'windup') {
-            if (canPlay(`phase_pre_${idx}`, 0.25, ac)) {
-              trigger(ac, 'phase-pre', { gain: isSquad ? 0.78 : 1.0 });
+            if (canPlay(`phase_pre_${idx}`, 0.25, ac, speedMult)) {
+              trigger(ac, 'phase-pre', { gain: isSquad && !isFocus ? 0.72 : 1.0, trackKey: `phase_pre_${idx}` });
             }
           }
           if (!prev.phased && curPhased) {
+            stopChannel(`phase_pre_${idx}`, ac, 0.05);
             if (buffers.has('phase-loop')) {
-              playSample(ac, 'phase-loop', { gain: isFocus ? 0.95 : 0.45, loop: true, fadeInSec: 0.08, trackKey: `phase_${idx}` });
+              playSample(ac, 'phase-loop', {
+                gain: isFocus ? 0.95 : 0.45,
+                loop: true,
+                fadeInSec: 0.08,
+                trackKey: `phase_${idx}`,
+              });
             }
           } else if (prev.phased && !curPhased) {
+            stopChannel(`phase_pre_${idx}`, ac, 0.03);
+            stopChannel(`phase_enter_${idx}`, ac, 0.06);
             stopChannel(`phase_${idx}`, ac, 0.05);
-            if (canPlay(`phase_end_${idx}`, 0.25, ac)) {
-              trigger(ac, 'phase-end', { gain: isSquad ? 0.80 : 1.0 });
+            if (canPlay(`phase_end_${idx}`, 0.25, ac, speedMult)) {
+              trigger(ac, 'phase-end', { gain: isSquad && !isFocus ? 0.75 : 1.0 });
             }
           }
         }
 
         // Gibraltar Gun Shield raise
-        if (t.heroId === 'gibraltar' && !prev.gunShield && curGunShield && isFocus && canPlay(`gshield_${idx}`, 0.45, ac)) {
+        if (t.heroId === 'gibraltar' && !prev.gunShield && curGunShield && isFocus && canPlay(`gshield_${idx}`, 0.45, ac, speedMult)) {
           trigger(ac, 'gunshield', { gain: 0.85 });
         }
       } else if (prev && !t.alive) {
-        stopChannel(`slide_${idx}`, ac, 0.02);
-        stopChannel(`phase_${idx}`, ac, 0.03);
-        stopDevoLoop(idx, ac);
+        stopAllChannelsForTank(idx, ac);
       }
 
       prevTankState.set(idx, {
         state: curState,
+        sliding: curSliding,
         phased: curPhased,
         tacPhase: curTacPhase,
         gunShield: curGunShield,
         spin: curSpin,
+        reloadTicks: curReloadTicks,
         alive: !!t.alive,
       });
     }
@@ -943,7 +1057,7 @@ export function createAudio() {
       }
     }
     for (const id of prevDomeIds) {
-      if (!curDomes.has(id) && canPlay('dome_end', 0.25, ac)) {
+      if (!curDomes.has(id) && canPlay('dome_end', 0.25, ac, speedMult)) {
         trigger(ac, 'dome-end', { gain: isSquad ? 0.78 : 1.0 });
       }
     }
@@ -956,7 +1070,7 @@ export function createAudio() {
       for (const g of state.gadgets) {
         if (g.kind === 'smokeCanister' && g.id != null) {
           curSmokeGadgets.add(g.id);
-          if (!prevSmokeGadgetIds.has(g.id) && canPlay('smoke_launch', 0.18, ac)) {
+          if (!prevSmokeGadgetIds.has(g.id) && canPlay('smoke_launch', 0.18, ac, speedMult)) {
             trigger(ac, 'smoke', { gain: isSquad ? 0.82 : 1.0 });
           }
         }
@@ -964,169 +1078,196 @@ export function createAudio() {
     }
     prevSmokeGadgetIds.clear();
     for (const id of curSmokeGadgets) prevSmokeGadgetIds.add(id);
-
-    // Track Rampart Ampwall premature destruction -> ampwall-break.wav
-    const curAmpwalls = new Map();
-    if (Array.isArray(state.structures)) {
-      for (const st of state.structures) {
-        if (st.kind === 'ampwall' && st.id != null) {
-          curAmpwalls.set(st.id, st.ticksLeft ?? 100);
-        }
-      }
-    }
-    for (const [id, prevTicks] of prevAmpwallState.entries()) {
-      if (!curAmpwalls.has(id) && prevTicks > 3 && canPlay('ampwall_break', 0.20, ac)) {
-        trigger(ac, 'ampwall-break', { gain: isSquad ? 0.80 : 1.0 });
-      }
-    }
-    prevAmpwallState.clear();
-    for (const [id, tl] of curAmpwalls.entries()) prevAmpwallState.set(id, tl);
   }
 
   // ---- Event-level handlers ----
 
-  function playShot(ac, ev, isSquad, prevFocusChoke = 0, tick = 0) {
+  function playShot(ac, ev, isSquad, focusIdx, prevFocusChoke = 0, tick = 0, speedMult = 1) {
     const weapon = ev.weaponId ?? ev.weapon ?? 'hemlok';
     const ownerKey = ev.ownerIndex ?? ev.tankIndex ?? ev.side ?? 0;
+    const isFocus = isFocusTank(ownerKey, focusIdx, isSquad);
+    const gScale = isSquad ? (isFocus ? 0.92 : 0.76) : 1.0;
 
-    let sampleName = Object.hasOwn(WEAPON_SFX, weapon) ? WEAPON_SFX[weapon] : 'ar';
+    // Dedicated Hemlok 3-round burst handler
+    if (weapon === 'hemlok') {
+      playHemlokShot(ac, ownerKey, gScale, isSquad, isFocus, tick, speedMult);
+      return;
+    }
+
+    let sampleName = Object.hasOwn(WEAPON_SFX, weapon) ? WEAPON_SFX[weapon] : null;
     if (!sampleName) return;
+
+    let rate = 1.0;
+    let jitter = 0.018;
+    let shotGain = gScale;
+
     if ((weapon === 'sentinel' || weapon === 'sniper') && ev.amped) {
       sampleName = 'sentinel-amp';
-    } else if (weapon === 'peacekeeper') {
-      stopChannel('choke_focus', ac);
-      if ((Number(ev.choke) || 0) > 0.5 || (!isSquad && prevFocusChoke > 0.5)) {
-        sampleName = 'shotgun-choked';
+    } else if (weapon === 'peacekeeper' || weapon === 'shotgun') {
+      if (isFocus) stopChannel('choke_focus', ac);
+      const choke = Math.max(Number(ev.choke) || 0, isFocus ? prevFocusChoke : 0);
+      if (choke > 0.5) {
+        // Subtle high-energy lift for choked Peacekeeper blast (reuses shotgun.wav without duplicate WAV)
+        shotGain = gScale * 1.07;
+        rate = 1.045;
+        jitter = 0.010;
       }
     }
 
-    const gScale = isSquad ? 0.78 : 1.0;
-
-    // R-99: r99-first @ t=0 + smg-loop @ t+55ms -> smg-tail on release!
-    if (sampleName === 'smg' && touchSmgLoop(ac, ownerKey, gScale, tick)) {
+    // R-99: 1st tap plays r99-first; 2nd consecutive shot engages smg-loop -> smg-tail on release
+    if ((weapon === 'r99' || weapon === 'smg') && touchSmgLoop(ac, ownerKey, gScale, tick, speedMult)) {
       return;
     }
 
-    // Devotion: crisp 1-tap lmg, then continuous devotion-spinup -> devotion-loop!
-    if (sampleName === 'lmg' && touchDevoFire(ac, ownerKey, gScale, tick, Number(ev.spin) || 0)) {
+    // Devotion: 1st tap plays lmg; sustained hold engages devotion-loop (300→900 RPM + local 900 RPM loop)
+    if ((weapon === 'devotion' || weapon === 'lmg') && touchDevoFire(ac, ownerKey, gScale, tick, Number(ev.spin) || 0, speedMult)) {
       return;
     }
 
-    // Global shot rate limiter prevents harsh stacking during 3v3 multi-tank firefights
-    if (!canPlay('shot_global', isSquad ? 0.034 : 0.020, ac)) return;
+    // Global shot rate limiter prevents harsh stacking during 3v3 multi-tank firefights (never mutes focus player)
+    if (!(isSquad && isFocus) && !canPlay('shot_global', isSquad ? 0.028 : 0.020, ac, speedMult)) return;
 
     const key = `shot_${sampleName}_${ownerKey}`;
     const minGap =
-      sampleName === 'smg'
+      sampleName === 'r99-first'
         ? isSquad ? 0.072 : 0.045
         : sampleName === 'lmg'
           ? isSquad ? 0.072 : 0.052
-          : sampleName === 'ar'
-            ? isSquad ? 0.075 : 0.06
-            : 0.048;
-    if (!canPlay(key, minGap, ac)) return;
+          : 0.048;
+    if (!canPlay(key, minGap, ac, speedMult)) return;
 
-    let rate = 1.0;
-    const jitter = 0.018;
     if (sampleName === 'lmg') {
       const spin = Math.max(0, Math.min(1, Number(ev.spin) || 0));
       rate = 0.90 + 0.30 * spin;
     }
-    trigger(ac, sampleName, { gain: gScale, jitter, rate, fallbackName: sampleName === 'shotgun-choked' ? 'shotgun' : null });
+    trigger(ac, sampleName, { gain: shotGain, jitter, rate });
   }
 
-  function playReloadStart(ac, ev, isSquad) {
+  function playReloadStart(ac, ev, isSquad, focusIdx, speedMult) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
     stopSmgLoop(tankIdx, true, ac);
     stopDevoLoop(tankIdx, ac);
-    if (!canPlay(`reload_${tankIdx}`, 0.18, ac)) return;
+    stopHemlokVoice(tankIdx, ac, 0.02);
+    if (!canPlay(`reload_${tankIdx}`, 0.18, ac, speedMult)) return;
     const weapon = ev.weaponId ?? ev.weapon ?? 'hemlok';
-    const sampleName = Object.hasOwn(WEAPON_RELOAD_SFX, weapon) ? WEAPON_RELOAD_SFX[weapon] : 'reload';
+    const table = ev.empty ? WEAPON_EMPTY_RELOAD_SFX : WEAPON_RELOAD_SFX;
+    const sampleName = Object.hasOwn(table, weapon) ? table[weapon] : null;
     if (!sampleName) return;
-    const gain = isSquad && tankIdx !== 0 ? 0.38 : 1.0;
-    trigger(ac, sampleName, { gain, trackKey: `reload_${tankIdx}`, fallbackName: 'reload' });
+    const gain = isFocusTank(tankIdx, focusIdx, isSquad) ? 1.0 : 0.38;
+    trigger(ac, sampleName, { gain, trackKey: `reload_${tankIdx}` });
   }
 
-  function playHealStart(ac, ev, isSquad) {
+  function playHealStart(ac, ev, isSquad, focusIdx) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
+    stopChannel(`reload_${tankIdx}`, ac, 0.02);
+    stopSmgLoop(tankIdx, false, ac);
+    stopDevoLoop(tankIdx, ac);
+    stopHemlokVoice(tankIdx, ac, 0.02);
     const healKind = ev.healKind ?? ev.item ?? 'cell';
     const sampleName = HEAL_CHANNEL_SFX[healKind] ?? 'heal-cell';
-    const gain = isSquad && tankIdx !== 0 ? 0.40 : 1.0;
-    // Loop cell (1.73s vs 3.0s) & battery (3.99s vs 5.0s) cleanly until healDone/healCancel stops it!
-    const shouldLoop = healKind === 'cell' || healKind === 'battery';
-    trigger(ac, sampleName, { gain, loop: shouldLoop, fadeInSec: 0.015, trackKey: `heal_${tankIdx}` });
+    const gain = isFocusTank(tankIdx, focusIdx, isSquad) ? 1.0 : 0.40;
+    const bounds = HEAL_LOOP_BOUNDS[healKind] ?? null;
+    trigger(ac, sampleName, {
+      gain,
+      loop: !!bounds,
+      loopStart: bounds?.loopStart ?? null,
+      loopEnd: bounds?.loopEnd ?? null,
+      fadeInSec: 0.015,
+      trackKey: `heal_${tankIdx}`,
+    });
   }
 
-  function playAmpStart(ac, ev, isSquad) {
+  function playAmpStart(ac, ev, isSquad, focusIdx) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex ?? 0;
-    const gain = isSquad && tankIdx !== 0 ? 0.42 : 1.0;
-    // Start 4.20s client sentinel-charge master at offset 1.65s so final 2.55s climax lands right on amp-ready at 2.5s!
-    trigger(ac, 'sentinel-charge', { gain, offsetSec: 1.65, fadeInSec: 0.03, trackKey: `amp_${tankIdx}` });
+    stopChannel(`reload_${tankIdx}`, ac, 0.02);
+    const gain = isFocusTank(tankIdx, focusIdx, isSquad) ? 1.0 : 0.42;
+    // Play sentinel-charge.wav from 0.00s at 0.933x so its 2.332s buildup climax lands right on amp-ready at 2.50s!
+    trigger(ac, 'sentinel-charge', {
+      gain,
+      offsetSec: 0,
+      rate: SENTINEL_CHARGE_RATE,
+      fadeInSec: 0.02,
+      trackKey: `amp_${tankIdx}`,
+    });
   }
 
-  function playAmpReady(ac, ev) {
+  function playAmpReady(ac, ev, speedMult) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex;
-    if (tankIdx != null) stopChannel(`amp_${tankIdx}`, ac);
-    if (!canPlay('ampReady', 0.15, ac)) return;
+    if (tankIdx != null) stopChannel(`amp_${tankIdx}`, ac, 0.035);
+    if (!canPlay('ampReady', 0.15, ac, speedMult)) return;
     trigger(ac, 'amp-ready', { gain: 1.0 });
   }
 
-  function playHit(ac, ev) {
-    if (!canPlay('hit', 0.04, ac)) return;
+  function playHit(ac, ev, speedMult) {
+    if (!canPlay('hit', 0.04, ac, speedMult)) return;
     const isShield = (ev.shieldDamage ?? ev.shieldDmg ?? 0) > 0 || !!ev.hitShield;
     const sampleName = isShield ? 'hit-shield' : 'hit-flesh';
     const rate = ev.amped ? 1.05 : 1.0;
     trigger(ac, sampleName, { gain: ev.amped ? 1.06 : 1.0, jitter: 0.015, rate });
   }
 
-  function playCrack(ac) {
-    if (!canPlay('crack', 0.12, ac)) return;
+  function playCrack(ac, speedMult) {
+    if (!canPlay('crack', 0.12, ac, speedMult)) return;
     trigger(ac, 'shield-crack', { gain: 1.0, jitter: 0.01 });
   }
 
-  function playHealDone(ac, ev) {
+  function playHealDone(ac, ev, speedMult) {
     const tankIdx = ev.tankIndex ?? ev.ownerIndex;
     if (tankIdx != null) stopChannel(`heal_${tankIdx}`, ac);
-    if (!canPlay('healDone', 0.15, ac)) return;
+    if (!canPlay('healDone', 0.15, ac, speedMult)) return;
     const kind = ev.healKind ?? ev.item;
-    const sampleName = HEAL_DONE_SFX[kind] ?? 'heal-done';
-    trigger(ac, sampleName, { gain: 1.0, fallbackName: 'heal-done' });
+    const sampleName = HEAL_DONE_SFX[kind] ?? 'heal-cell-done';
+    trigger(ac, sampleName, { gain: 1.0, fallbackName: 'heal-cell-done' });
   }
 
-  function playSlide(ac, ev, isSquad) {
+  function playSlide(ac, ev, isSquad, focusIdx, speedMult) {
     const idx = ev?.ownerIndex ?? ev?.tankIndex ?? 0;
-    if (!canPlay(`slide_${idx}`, 0.18, ac)) return;
-    const gain = isSquad && idx !== 0 ? 0.35 : 1.0;
+    if (!canPlay(`slide_${idx}`, 0.18, ac, speedMult)) return;
+    const gain = isFocusTank(idx, focusIdx, isSquad) ? 1.0 : 0.35;
     trigger(ac, 'slide', { gain, jitter: 0.02 });
   }
 
-  function playJump(ac, ev, isSquad) {
+  function playJump(ac, ev, isSquad, focusIdx, speedMult) {
     const idx = ev?.ownerIndex ?? ev?.tankIndex ?? 0;
-    if (!canPlay(`jump_${idx}`, 0.14, ac)) return;
-    const gain = isSquad && idx !== 0 ? 0.35 : 1.0;
+    if (!canPlay(`jump_${idx}`, 0.14, ac, speedMult)) return;
+    const gain = isFocusTank(idx, focusIdx, isSquad) ? 1.0 : 0.35;
     trigger(ac, 'jump', { gain, jitter: 0.02 });
   }
 
-  function playDash(ac, ev, isSquad) {
-    if (!canPlay('dash', 0.12, ac)) return;
+  function playDash(ac, ev, isSquad, speedMult) {
+    if (!canPlay('dash', 0.12, ac, speedMult)) return;
     trigger(ac, 'dash', { gain: isSquad ? 0.85 : 1.0, jitter: 0.015 });
   }
 
-  function playTactical(ac, kind, ev, state, isSquad) {
-    const gScale = isSquad ? 0.85 : 1.0;
+  function playAmpwallBreak(ac, isSquad, speedMult) {
+    if (!canPlay('ampwall_break', 0.20, ac, speedMult)) return;
+    trigger(ac, 'ampwall-break', { gain: isSquad ? 0.80 : 1.0 });
+  }
+
+  function playTactical(ac, kind, ev, state, isSquad, focusIdx, speedMult) {
+    const ownerIdx = ev?.ownerIndex ?? ev?.tankIndex ?? 0;
+    const gScale = isSquad && !isFocusTank(ownerIdx, focusIdx, isSquad) ? 0.85 : 1.0;
+
+    if (kind === 'phase') {
+      if (!canPlay(`tac_phase_${ownerIdx}`, 0.12, ac, speedMult)) return;
+      stopChannel(`phase_pre_${ownerIdx}`, ac, 0.05);
+      trigger(ac, 'phase', { gain: gScale, jitter: 0.015, trackKey: `phase_enter_${ownerIdx}` });
+      return;
+    }
+
     if (kind === 'snare') {
       if (ev?.phase === 'tether') {
-        if (!canPlay('tac_snare_hit', 0.12, ac)) return;
+        if (!canPlay('tac_snare_hit', 0.12, ac, speedMult)) return;
         trigger(ac, 'snare-hit', { gain: gScale, fallbackName: 'snare' });
       } else if (ev?.phase !== 'armed') {
-        if (!canPlay('tac_snare', 0.12, ac)) return;
+        if (!canPlay('tac_snare', 0.12, ac, speedMult)) return;
         trigger(ac, 'snare', { gain: gScale, jitter: 0.015 });
       }
       return;
     }
 
     if (kind === 'smoke') {
-      if (!canPlay('tac_smoke_pop', 0.14, ac)) return;
+      if (!canPlay('tac_smoke_pop', 0.14, ac, speedMult)) return;
       trigger(ac, 'smoke-pop', { gain: gScale, fallbackName: 'smoke' });
       if (buffers.has('smoke-hiss')) {
         playSample(ac, 'smoke-hiss', { gain: gScale, delaySec: 0.06 });
@@ -1135,11 +1276,12 @@ export function createAudio() {
     }
 
     if (kind === 'scan') {
-      if (!canPlay('tac_scan', 0.18, ac)) return;
+      if (!canPlay('tac_scan', 0.18, ac, speedMult)) return;
       trigger(ac, 'scan', { gain: gScale });
+      // 30 Hz revealTicks = 90 -> >= 85 reliably matches targets just revealed on this scan tick
       const detected =
-        (state?.tanks?.some((t) => t.alive && t.team !== ev?.side && (t.scanRevealTicks ?? 0) >= 50)) ||
-        (state?.targets?.some((tg) => tg.alive && (tg.scanRevealTicks ?? 0) >= 50));
+        (state?.tanks?.some((t) => t.alive && t.team !== ev?.side && (t.scanRevealTicks ?? 0) >= 85)) ||
+        (state?.targets?.some((tg) => tg.alive && (tg.scanRevealTicks ?? 0) >= 85));
       if (detected && buffers.has('scan-acquire')) {
         playSample(ac, 'scan-acquire', { gain: gScale, delaySec: 0.14 });
       }
@@ -1147,7 +1289,7 @@ export function createAudio() {
     }
 
     if (kind === 'ampwall') {
-      if (!canPlay('tac_ampwall', 0.14, ac)) return;
+      if (!canPlay('tac_ampwall', 0.14, ac, speedMult)) return;
       trigger(ac, 'ampwall', { gain: gScale });
       if (buffers.has('ampwall-unpack')) {
         playSample(ac, 'ampwall-unpack', { gain: gScale, delaySec: 0.08 });
@@ -1155,18 +1297,18 @@ export function createAudio() {
       return;
     }
 
-    if (!canPlay(`tac_${kind}`, 0.12, ac)) return;
+    if (!canPlay(`tac_${kind}`, 0.12, ac, speedMult)) return;
     trigger(ac, kind, { gain: gScale, jitter: 0.015 });
   }
 
-  function playKill(ac, ev) {
+  function playKill(ac, ev, speedMult) {
     const victimIdx = ev.victimIndex ?? ev.tankIndex;
     if (victimIdx != null) stopAllChannelsForTank(victimIdx, ac);
-    if (!canPlay('kill', 0.22, ac)) return;
+    if (!canPlay('kill', 0.22, ac, speedMult)) return;
     trigger(ac, 'kill', { gain: 1.0 });
   }
 
-  // ---- Public API (exact contract) ----
+  // ---- Public API (exact contract + optional 3rd opts arg { humanIndex, speedMult }) ----
 
   function unlock() {
     const ac = initContext();
@@ -1181,6 +1323,7 @@ export function createAudio() {
       stopChannel('choke_focus');
       stopAllSmgLoops(false);
       stopAllDevoLoops();
+      stopAllHemlokVoices();
     }
     applyMasterGain();
   }
@@ -1200,6 +1343,7 @@ export function createAudio() {
       stopChannel('choke_focus');
       stopAllSmgLoops(false);
       stopAllDevoLoops();
+      stopAllHemlokVoices();
     }
     applyMasterGain();
   }
@@ -1208,18 +1352,12 @@ export function createAudio() {
     return volume;
   }
 
-  function playEvents(events, state) {
+  function playEvents(events, state, opts = {}) {
     const tick = state?.tick;
     if (tick != null) {
       if (tick < lastTick) {
-        lastTick = -1;
-        lastFocusChoke = 0;
-        prevTankState.clear();
-        prevDomeIds.clear();
-        prevSmokeGadgetIds.clear();
-        prevAmpwallState.clear();
-        devoLastShotTick.clear();
         stopAllChannels();
+        resetTrackers();
       }
       if (tick === lastTick) return;
       lastTick = tick;
@@ -1251,6 +1389,7 @@ export function createAudio() {
       stopChannel('choke_focus');
       stopAllSmgLoops(false);
       stopAllDevoLoops();
+      stopAllHemlokVoices();
       return;
     }
 
@@ -1258,12 +1397,15 @@ export function createAudio() {
     if (!ac) return;
 
     const isSquad = (state?.tanks?.length ?? 0) > 2;
+    const focusIdx = resolveFocusIndex(state, opts, isSquad);
+    const speedMult = Math.max(0.25, Number(opts?.speedMult) || 1);
 
     const prevFocusChoke = lastFocusChoke;
-    updateChokeHum(ac, state);
-    updateTankTransitions(ac, state, isSquad);
+    updateChokeHum(ac, state, focusIdx);
+    updateTankTransitions(ac, state, isSquad, focusIdx, speedMult);
 
-    // Stop idle R-99 (>= 3 ticks / 150ms) and Devotion (>= 6 ticks / 300ms for 300 RPM safety!) loops
+    // Pre-scan continuous fire owners so 3v3 shot budgeting never starves active R-99/Devotion loops,
+    // and stop idle R-99 (>= 3 ticks / 100ms) & Devotion (>= 8 ticks / 267ms for 300 RPM 30Hz safety) loops.
     if ((smgLoops.size > 0 || devoLoops.size > 0) && tick != null) {
       const firedR99Owners = new Set();
       const firedDevoOwners = new Set();
@@ -1272,8 +1414,13 @@ export function createAudio() {
         if (k === 'fire' || k === 'shot') {
           const w = ev.weaponId ?? ev.weapon;
           const ok = ev.ownerIndex ?? ev.tankIndex ?? ev.side ?? 0;
-          if (w === 'r99' || w === 'smg') firedR99Owners.add(ok);
-          else if (w === 'devotion' || w === 'lmg') firedDevoOwners.add(ok);
+          if (w === 'r99' || w === 'smg') {
+            firedR99Owners.add(ok);
+            refreshSmgLoopTick(ok, tick, speedMult);
+          } else if (w === 'devotion' || w === 'lmg') {
+            firedDevoOwners.add(ok);
+            refreshDevoLoopTick(ok, tick, speedMult);
+          }
         }
       }
       for (const [ownerKey, entry] of Array.from(smgLoops.entries())) {
@@ -1286,7 +1433,7 @@ export function createAudio() {
       for (const [ownerKey, entry] of Array.from(devoLoops.entries())) {
         if (firedDevoOwners.has(ownerKey)) continue;
         const tank = typeof ownerKey === 'number' ? state?.tanks?.[ownerKey] : null;
-        if ((tank && (!tank.alive || tank.reloadTicks > 0)) || tick - entry.lastTick >= 6) {
+        if ((tank && (!tank.alive || tank.reloadTicks > 0)) || tick - entry.lastTick >= 8) {
           stopDevoLoop(ownerKey, ac);
         }
       }
@@ -1310,7 +1457,8 @@ export function createAudio() {
         k === 'amp_ready' ||
         k === 'healStart' ||
         k === 'ampStart' ||
-        k === 'reloadStart'
+        k === 'reloadStart' ||
+        k === 'ampwallBreak'
       ) {
         high.push(ev);
       } else {
@@ -1328,39 +1476,48 @@ export function createAudio() {
       const kind = ev.kind ?? ev.type;
 
       if (kind === 'fire' || kind === 'shot') {
+        const w = ev.weaponId ?? ev.weapon;
+        const ok = ev.ownerIndex ?? ev.tankIndex ?? ev.side ?? 0;
+        const isExistingLoop =
+          ((w === 'r99' || w === 'smg') && smgLoops.has(ok)) ||
+          ((w === 'devotion' || w === 'lmg') && devoLoops.has(ok));
+        if (isExistingLoop) continue;
         if (shotsThisTick >= maxShotsPerTick) continue;
-        playShot(ac, ev, isSquad, prevFocusChoke, tick ?? 0);
+        playShot(ac, ev, isSquad, focusIdx, prevFocusChoke, tick ?? 0, speedMult);
         shotsThisTick++;
         budget--;
       } else if (kind === 'reloadStart' || kind === 'reload_start') {
-        playReloadStart(ac, ev, isSquad);
+        playReloadStart(ac, ev, isSquad, focusIdx, speedMult);
         budget--;
       } else if (kind === 'healStart' || kind === 'heal_start') {
-        playHealStart(ac, ev, isSquad);
+        playHealStart(ac, ev, isSquad, focusIdx);
         budget--;
       } else if (kind === 'ampStart' || kind === 'amp_start') {
-        playAmpStart(ac, ev, isSquad);
+        playAmpStart(ac, ev, isSquad, focusIdx);
         budget--;
       } else if (kind === 'ampReady' || kind === 'amp_ready') {
-        playAmpReady(ac, ev);
+        playAmpReady(ac, ev, speedMult);
         budget--;
       } else if (kind === 'crack' || kind === 'shieldCrack') {
-        playCrack(ac);
+        playCrack(ac, speedMult);
         budget--;
       } else if (kind === 'hit' || kind === 'damage') {
-        playHit(ac, ev);
+        playHit(ac, ev, speedMult);
         budget--;
       } else if (kind === 'healDone' || kind === 'heal_done') {
-        playHealDone(ac, ev);
+        playHealDone(ac, ev, speedMult);
         budget--;
       } else if (kind === 'slide') {
-        playSlide(ac, ev, isSquad);
+        playSlide(ac, ev, isSquad, focusIdx, speedMult);
         budget--;
       } else if (kind === 'jump') {
-        playJump(ac, ev, isSquad);
+        playJump(ac, ev, isSquad, focusIdx, speedMult);
         budget--;
       } else if (kind === 'dash') {
-        playDash(ac, ev, isSquad);
+        playDash(ac, ev, isSquad, speedMult);
+        budget--;
+      } else if (kind === 'ampwallBreak') {
+        playAmpwallBreak(ac, isSquad, speedMult);
         budget--;
       } else if (
         kind === 'snare' ||
@@ -1370,16 +1527,16 @@ export function createAudio() {
         kind === 'smoke' ||
         kind === 'ampwall'
       ) {
-        playTactical(ac, kind, ev, state, isSquad);
+        playTactical(ac, kind, ev, state, isSquad, focusIdx, speedMult);
         budget--;
       } else if (kind === 'tactical' && ev.hero) {
         const mapped = HERO_TACTICAL_SFX[ev.hero];
         if (mapped) {
-          playTactical(ac, mapped, ev, state, isSquad);
+          playTactical(ac, mapped, ev, state, isSquad, focusIdx, speedMult);
           budget--;
         }
       } else if (kind === 'kill' || kind === 'death') {
-        playKill(ac, ev);
+        playKill(ac, ev, speedMult);
         budget--;
       }
     }

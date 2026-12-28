@@ -1318,6 +1318,13 @@ function stepTankActionsAndMovement(state, tank, act) {
 function stepTactical(state, tank, action, hero) {
   const tac = tank.tactical;
   const wantsTac = !!action.tactical;
+  const infiniteQ = state.isRange && !!state.flags.infiniteTactical;
+
+  if (infiniteQ && tac.phase === 'cd') {
+    tac.phase = 'ready';
+    tac.ticksLeft = 0;
+    tac.totalTicks = 0;
+  }
 
   if (state.flags.heroes && wantsTac && !tank.wasTactical && tac.phase === 'ready') {
     if (tank.heal) cancelHeal(state, tank);
@@ -1335,7 +1342,10 @@ function stepTactical(state, tank, action, hero) {
 
   if (tac.phase === 'windup') {
     tac.phase = 'active';
-    tac.ticksLeft = Math.max(1, hero.activeTicks || 6);
+    const actTicks = (infiniteQ && tank.heroId !== 'wraith')
+      ? Math.min(hero.activeTicks || 6, 6)
+      : (hero.activeTicks || 6);
+    tac.ticksLeft = Math.max(1, actTicks);
     tac.totalTicks = tac.ticksLeft;
     activateHeroTactical(state, tank, hero);
   } else if (tac.phase === 'active') {
@@ -1346,9 +1356,15 @@ function stepTactical(state, tank, action, hero) {
     tac.ticksLeft = Math.max(1, hero.recoveryTicks || 5);
     tac.totalTicks = tac.ticksLeft;
   } else if (tac.phase === 'recovery') {
-    tac.phase = 'cd';
-    tac.ticksLeft = Math.max(1, hero.cooldownTicks || 270);
-    tac.totalTicks = tac.ticksLeft;
+    if (infiniteQ) {
+      tac.phase = 'ready';
+      tac.ticksLeft = 0;
+      tac.totalTicks = 0;
+    } else {
+      tac.phase = 'cd';
+      tac.ticksLeft = Math.max(1, hero.cooldownTicks || 270);
+      tac.totalTicks = tac.ticksLeft;
+    }
   } else if (tac.phase === 'cd') {
     tac.phase = 'ready';
     tac.ticksLeft = 0;
@@ -1621,6 +1637,7 @@ function fireWeapon(state, tank, slot, wCfg) {
     y: muzzleY,
     angle: tank.angle,
     pellets,
+    choke: chokeVal,
     amped: isSentinelAmp,
     spin: tank.spin,
     rpm: tank.currentRpm,
@@ -2145,7 +2162,16 @@ function stepGadgetsAndFields(state) {
 
     if (g.kind === 'ampwall') {
       g.ticksLeft--;
-      if (g.ticksLeft <= 0 || g.hp <= 0) {
+      if (g.hp <= 0) {
+        state.events.push({
+          kind: 'ampwallBreak',
+          side: g.team,
+          ownerIndex: g.ownerIndex,
+          x: g.x,
+          y: g.y,
+        });
+        state.gadgets.splice(i, 1);
+      } else if (g.ticksLeft <= 0) {
         state.gadgets.splice(i, 1);
       }
       continue;

@@ -240,6 +240,7 @@ const app = {
     hero: HERO_LIST[0]?.id || 'wraith',
     weapon: 'hemlok',
   },
+  rangeInfiniteQ: true,
   // 3v3 Arenas default rosters (0..2 Blue team, 3..5 Red team)
   arenaHumanIndex: null, // null | 0..5 (at most 1 human-controlled tank in 3v3)
   teamRanks: ['gold', 'gold'],
@@ -1346,7 +1347,7 @@ function startNewMatch() {
   app.match = createMatch({
     mapId: app.mapId,
     seed: app.seed++,
-    flags: { ...app.flags },
+    flags: isRangeMode() ? { ...app.flags, infiniteTactical: app.rangeInfiniteQ } : { ...app.flags },
     rules: RULES,
     sides: sidesSpec,
   });
@@ -1574,9 +1575,10 @@ function stepSimulation() {
     }
   }
 
-  if (state.events && state.events.length > 0) {
-    audio.playEvents(state.events, state);
-  }
+  audio.playEvents(state.events || [], state, {
+    humanIndex: humanIdx,
+    speedMult: app.speedMult,
+  });
 
   if (state.done && !app.doneHandled && !state.isRange) {
     app.doneHandled = true;
@@ -2159,7 +2161,23 @@ function wireEvents() {
     if (e.target === loadoutModal) closeLoadoutModal();
   });
 
-  // Reset range targets
+  // Range infinite Q toggle & reset targets
+  $('btnInfiniteQ')?.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    app.rangeInfiniteQ = !app.rangeInfiniteQ;
+    $('btnInfiniteQ')?.setAttribute('aria-pressed', String(app.rangeInfiniteQ));
+    if (app.match && app.match.isRange) {
+      app.match.flags.infiniteTactical = app.rangeInfiniteQ;
+      if (app.rangeInfiniteQ && app.match.tanks?.[0]?.tactical?.phase === 'cd') {
+        const tac = app.match.tanks[0].tactical;
+        tac.phase = 'ready';
+        tac.ticksLeft = 0;
+        tac.totalTicks = 0;
+      }
+      updateHud();
+    }
+  });
+
   $('btnResetTargets').addEventListener('click', (e) => {
     e.currentTarget.blur();
     if (app.match && typeof sim.resetTargets === 'function') {
@@ -2538,6 +2556,7 @@ function wireEvents() {
       if (e.target.closest?.('.drawer-body, .loadout-modal, #itemDetails')) return;
     }
     if (e.button === 0 && /^(pointer|mouse)(down|up)$/.test(e.type) && e.target.closest?.(controls)) return;
+    if (/^(pointer|mouse)move$/.test(e.type) && (e.target === volSlider || ((e.buttons & 1) && document.activeElement === volSlider))) return;
     e.preventDefault();
   };
   for (const type of [

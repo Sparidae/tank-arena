@@ -715,6 +715,19 @@ button:focus-visible, select:focus-visible, input:focus-visible {
   text-overflow: ellipsis;
 }
 
+.range-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.range-actions .mini-btn {
+  height: 34px;
+  padding: 0 11px;
+  white-space: nowrap;
+}
+
 .range-reset-btn {
   flex-shrink: 0;
   height: 34px;
