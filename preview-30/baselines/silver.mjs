@@ -744,7 +744,7 @@ export function decide(obs, mem) {
     // 用延迟和弹速估算命中距离。敌人退离时提前开枪，避免白白失去窗口。
     const d = gap(s, target)
     const radial = ((target.x - s.x) * target.vx + (target.y - s.y) * target.vy) / d
-    const impact = d + radial * ((obs.tick - obs.observedTick) / 30 + (d - 23) / 820) / (1 - radial / 820)
+    const impact = d + radial * ((obs.tick - obs.observedTick) / 30 + (d - 23) / 1230) / (1 - radial / 1230)
     const limit = (pincer ? 114 : 143) + 235 * s.choke ** 2 + (radial > 70 ? 70 : 0)
     if (d > (pincer ? 106 : 128) && impact > limit && s.hp + s.shield > 42) action.fire = false
   }
@@ -957,7 +957,7 @@ function aimShot(obs, mem, target, targetClear, moveAngle) {
     const shotgun = id === 'peacekeeper'
     const lmg = id === 'devotion'
     const burst = id === 'hemlok'
-    const speed = sniper ? 2200 : shotgun ? 820 : lmg ? 1350 : id === 'r99' ? 960 : 1200
+    const speed = sniper ? 2900 : shotgun ? 1230 : lmg ? 2025 : id === 'r99' ? 1440 : 1800
     const range = sniper ? Infinity : shotgun ? 460 : lmg ? 920 : id === 'r99' ? 640 : 1350
     const x = target.x - s.x
     const y = target.y - s.y
