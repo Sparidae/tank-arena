@@ -1,4 +1,4 @@
-export const meta = {"name":"猎杀","version":"v5","lineup":[{"hero":"wraith","weapon":"hemlok"},{"hero":"ash","weapon":"r99"},{"hero":"gibraltar","weapon":"devotion"}]}
+export const meta = {"name":"猎杀","version":"v6","lineup":[{"hero":"rampart","weapon":"sentinel"},{"hero":"bloodhound","weapon":"hemlok"},{"hero":"wraith","weapon":"r99"}]}
 const LEVEL = 6
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
@@ -414,7 +414,7 @@ function findPeekAnchor(o, m, target, allies, gun, desired, maxDist) {
 
   let best = null, bestScore = Infinity
   const pad = 26
-  const minRange = gun === 'peacekeeper' ? 88 : gun === 'r99' ? 100 : 130
+  const minRange = gun === 'peacekeeper' ? 88 : gun === 'r99' ? (LEVEL === 6 ? 100 : 105) : (LEVEL === 6 ? 130 : 135)
   const edgeOff = LEVEL === 6 ? 16 : 20
   const hideOff = LEVEL === 6 ? 18 : 24
 
@@ -429,7 +429,7 @@ function findPeekAnchor(o, m, target, allies, gun, desired, maxDist) {
       else lo = mid
     }
     const len = gap(O, E)
-    if (len < 18) return null
+    if (len < (LEVEL === 6 ? 18 : 20)) return null
     const ux = (E.x - O.x) / len, uy = (E.y - O.y) / len
     const gx = O.x + (E.x - O.x) * hi, gy = O.y + (E.y - O.y) * hi
     const P = { x: gx + ux * edgeOff, y: gy + uy * edgeOff }
@@ -438,7 +438,7 @@ function findPeekAnchor(o, m, target, allies, gun, desired, maxDist) {
     const dP = gap(P, target)
     const reachDist = Math.min(gap(s, H), gap(s, P))
     if (reachDist > maxDist) return null
-    if (dP > reach[gun] * 0.94 || dP < minRange) return null
+    if (dP > reach[gun] * (LEVEL === 6 ? 0.94 : 0.92) || dP < minRange) return null
     if (gap(P, r) >= r.radius - 28 || gap(H, r) >= r.radius - 28) return null
     if (!shotClear(o, P, target) || shotClear(o, target, H)) return null
     if (!pathClear(o, H, P)) return null
@@ -822,7 +822,7 @@ function combatAngle(o, m, target, allies, slot, gun, clear, tac) {
   const pkReadyRush = LEVEL === 6 && gun === 'peacekeeper' && s.fireCd <= 10 && !s.reloadTicks && !tac.cracked
   const eliteCoverTrack = LEVEL === 6 && !exposed && !pkReadyRush &&
     d > (gun === 'peacekeeper' ? 98 : gun === 'r99' ? 110 : 130) && d <= reach[gun] * 0.96
-  const wantPeek = LEVEL >= 4 && !exposed && d > (gun === 'peacekeeper' ? 95 : 110) &&
+  const wantPeek = LEVEL >= 4 && !exposed && d > (gun === 'peacekeeper' ? 95 : LEVEL === 6 ? 110 : 125) &&
     (eliteCoverTrack || slowContinue || (LEVEL >= 5 && s.reloadTicks > reloadGate) || wantCycleAuto)
 
   let eliteCoverAnchor = null
@@ -912,10 +912,9 @@ function combatAngle(o, m, target, allies, slot, gun, clear, tac) {
         }
         return pathClear(o, s, dest) ? bearing(s, dest) : navAngle(o, m, dest.x, dest.y)
       } else {
-        // 慢枪精准卡角 P；自动/连发武器在未露身、敌方未直瞄、敌方处于射击间隙(未开火且未命中我方)或需要切多敌角时立刻抢占墙角/圆柱 P，
-        // 正在吃弹对枪时则绝不直线走向远角，而是靠非对称垂直 AD 晃身滑入掩体保护圈！
-        const safeStepCover = !target.firing && !tac.hittingMe?.size && gap(s, cur.P) <= 135
-        const freeReposition = !clear || targetLookAway || safeStepCover || (tac.losToMe >= 2 && cur.extraLos === 0)
+        // 慢枪精准卡角 P；自动/连发武器仅在未被当前目标直瞄(自由换位)或需要切多敌角(losToMe>=2)或未露身(!clear)时直走 cur.P，
+        // 正在 1v1 吃枪时绝不直线走向远处角点，而是靠非对称垂直 AD 晃身滑入掩体保护圈！
+        const freeReposition = !clear || targetLookAway || (tac.losToMe >= 2 && cur.extraLos === 0)
         const farFromLip = gap(s, cur.P) > (LEVEL === 6 && !slowGun ? 52 : 18)
         if (farFromLip && (LEVEL < 6 || slowGun || freeReposition)) {
           if (LEVEL === 6 && !clear && tac.losToMe === 0) m.inCoverMove = true
