@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Apex Tanks · S3 v0.7.2</title>
+  <title>Apex Tanks · S3 v0.7.3</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 22'%3E%3Cpath fill='%23ffcf45' d='M0 10h3V7h4V3h3V1h7v2h2v2h9v4h-9v1h3v2h3v6h-2v2H3v-2H1v-5H0z'/%3E%3Cpath fill='%23101319' d='M4 14h18v3H4zM11 5h4v2h-4z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./ui/apex-hud.css">
@@ -36,7 +36,7 @@
           </svg>
           <span class="brand-title">APEX <b>TANKS</b></span>
         </div>
-        <span class="season-pill" id="versionBadge">S3 · v0.7.2</span>
+        <span class="season-pill" id="versionBadge">S3 · v0.7.3</span>
         <a id="s2Switch" class="s2-switch" href="./s2/">S2 经典版</a>
       </div>
 
@@ -75,6 +75,10 @@
       </div>
 
       <span id="mapBadge" class="map-badge" aria-label="当前地图">训练靶场</span>
+      <div class="seg" id="arenaMapPicker" role="group" aria-label="3v3 地图切换" hidden>
+        <button type="button" data-map="hammond" aria-pressed="true">哈蒙德实验室</button>
+        <button type="button" data-map="fragment" aria-pressed="false">潮汐转运站</button>
+      </div>
 
       <div class="seg" role="group" aria-label="视野模式">
         <button id="visionGod" type="button" aria-pressed="true">上帝视野</button>
@@ -370,6 +374,7 @@
       "./config/heroes.js": "./preview-30/config/heroes.js",
       "./config/maps/range.js": "./preview-30/config/maps/range.js",
       "./config/maps/fragment.js": "./preview-30/config/maps/fragment.js",
+      "./config/maps/hammond.js": "./preview-30/config/maps/hammond.js",
       "./ui/renderer.js": "./preview-30/ui/renderer.js",
       "./engine/simulation.js": "./preview-30/engine/simulation.js",
       "./preview-30/config/maps/index.js": "./config/maps/index.js",

@@ -234,6 +234,7 @@ let volumePct = loadVolume();
 const app = {
   mode: 'range', // 'range' | 'arena'
   viewMode: 'god', // 'god' | 'p0'
+  arenaMapId: 'hammond',
   mapId: MAPS.find((m) => m.id === 'range')?.id || MAPS[0]?.id || 'range',
   flags: { ...DEFAULT_FLAGS },
   rangePlayer: {
@@ -1489,7 +1490,7 @@ function startNewMatch() {
   matchOver.hidden = true;
   renderer.resetEffects();
 
-  const targetMapId = isRangeMode() ? 'range' : 'fragment';
+  const targetMapId = isRangeMode() ? 'range' : (app.arenaMapId || 'hammond');
   const activeMap = getMap(targetMapId) || MAPS[0];
   app.mapId = activeMap.id;
   setText($('mapBadge'), activeMap.name);
@@ -1541,6 +1542,16 @@ function syncModeUI() {
   $('modeArena').setAttribute('aria-pressed', String(!inRange));
   $('visionGod').setAttribute('aria-pressed', String(app.viewMode === 'god'));
   $('visionFog').setAttribute('aria-pressed', String(app.viewMode === 'p0'));
+
+  const mapBadgeEl = $('mapBadge');
+  const arenaMapPicker = $('arenaMapPicker');
+  if (mapBadgeEl) mapBadgeEl.hidden = !inRange;
+  if (arenaMapPicker) {
+    arenaMapPicker.hidden = inRange;
+    for (const btn of arenaMapPicker.querySelectorAll('button[data-map]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.map === app.arenaMapId));
+    }
+  }
 
   rangeStrip.hidden = !inRange;
   rangeWeaponStats.hidden = !inRange;
@@ -2254,6 +2265,21 @@ function wireEvents() {
     startNewMatch();
   });
 
+  $('arenaMapPicker')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-map]');
+    if (!btn) return;
+    btn.blur();
+    const nextId = btn.dataset.map;
+    if (!nextId || app.arenaMapId === nextId) return;
+    app.arenaMapId = nextId;
+    if (!isRangeMode()) {
+      resetArenaScores();
+      app.paused = false;
+      syncPauseUI();
+      startNewMatch();
+    }
+  });
+
   // Range Loadout Triggers (open Apex Slanted Legend & Weapon Modal)
   $('p0HeroBtn').addEventListener('click', (e) => {
     e.currentTarget.blur();
@@ -2901,7 +2927,15 @@ function syncSlideModeUI() {
 }
 
 // Init
-const versionTag = S3_VERSION || 'v0.7.2';
+const initParams = new URLSearchParams(location.search);
+const initMap = initParams.get('map');
+if (initMap === 'hammond' || initMap === 'fragment') {
+  app.arenaMapId = initMap;
+}
+if (initParams.get('mode') === 'arena') {
+  app.mode = 'arena';
+}
+const versionTag = S3_VERSION || 'v0.7.3';
 document.title = `Apex Tanks · S3 ${versionTag}`;
 setText($('versionBadge'), `S3 · ${versionTag}`);
 const s2Switch = $('s2Switch');
