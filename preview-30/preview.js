@@ -2938,10 +2938,6 @@ if (initParams.get('mode') === 'arena') {
 const versionTag = S3_VERSION || 'v0.8.0';
 document.title = `Apex Tanks · S3 ${versionTag}`;
 setText($('versionBadge'), `S3 · ${versionTag}`);
-const s2Switch = $('s2Switch');
-if (s2Switch && location.hostname === '127.0.0.1' && location.port === '34188') {
-  s2Switch.href = 'http://127.0.0.1:34187/';
-}
 if (typeof audio.setVolume === 'function') {
   audio.setVolume(volumePct / 100);
 }
