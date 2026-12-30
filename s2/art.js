@@ -421,8 +421,8 @@ function markings(game,box,rand) {
   }
 }
 
-export function tank(t, wide) {
-  const [deep,shadow,base,light,shine] = palettes[t.team ?? t.id] ?? palettes[0]
+export function tank(t, wide, colors) {
+  const [deep,shadow,base,light,shine] = colors ?? palettes[t.team ?? t.id] ?? palettes[0]
   const box = (x,y,w,h,color) => rect(ctx,x,y,w,h,color)
   const x = Math.round(t.x), y = Math.round(t.y)
   ctx.save()

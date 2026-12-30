@@ -530,6 +530,7 @@ const clamp = n => Number.isFinite(n) ? Math.min(1, Math.max(-1, n)) : 0
 const _hit = { nx: 0, ny: 0, depth: 0 }
 function contact(x, y, r, shape) {
   if (x<=shape.left-r || x>=shape.right+r || y<=shape.top-r || y>=shape.bottom+r) return
+  if (shape.curveContact) return shape.curveContact(x,y,r)
   let distance=-Infinity, face
   const edges = shape.edges
   for (let i = 0; i < edges.length; i++) {
