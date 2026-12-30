@@ -1,3 +1,5 @@
+export { contact, rectangle, surface, buildSurfaceGrid, nearbySurfaces, hitsLine, move }
+
 export const rules = {
   cell: 120, radius: 19, muzzle: 30, speed: 126, reverse: 88, turnRate: 3.6,
   shotSpeed: 310, shotRadius: 5, ammo: 10, cooldown: 0.15, lifetime: 10, duration: 60, hz: 20
